@@ -3,7 +3,9 @@ import { serialFromYmd } from '@/engine/dates/serial';
 import { ValidationError } from '@/shared/errors';
 import { PINSTRIPE_DEFAULTS, parsePinstripeConfig } from './config';
 import { calculatePinstripe, campaignHealth, campaignType, type PinstripeTarget } from './rules';
-import { PINSTRIPE_COL, PINSTRIPE_HEADERS, PINSTRIPE_GROUP_KEY_COLUMN, buildPinstripeSheetSpec } from './sheet';
+import { PINSTRIPE_COL, PINSTRIPE_HEADERS, PINSTRIPE_GROUP_KEY_COLUMN, PINSTRIPE_LETTER as L, buildPinstripeSheetSpec } from './sheet';
+
+const G = L.groupKey;
 import { pinstripeModule } from './index';
 
 // Made-up campaigns; numbers worked out by hand.
@@ -30,6 +32,17 @@ describe('Pinstripe settings', () => {
 
 describe('calculatePinstripe', () => {
   const today = day(11);
+
+  it('charges Nova only on Nova impressions: 100% by default, less when Nova % is lowered', () => {
+    const input = { today, rows: [io('Harbour Tea - Launch', 400, 25000, 30)], targets: new Map([['harbour tea - launch', target({ target: 1250, budget: 999 })]]) };
+    const all = calculatePinstripe(input, PINSTRIPE_DEFAULTS).rows[0];
+    expect(all).toMatchObject({ novaShare: 1, novaImpressions: 25000, nonNovaImpressions: 0 });
+    const part = calculatePinstripe(input, parsePinstripeConfig({ novaShare: 0.25 })).rows[0];
+    expect(part).toMatchObject({ novaShare: 0.25, novaImpressions: 6250, nonNovaImpressions: 18750 });
+    // Latest IO: the impressions still to come (78,125 in total) × 25% ÷ 1000 × 0.8.
+    expect(part?.novaFee).toBeCloseTo(((78125 * 0.25) / 1000) * 0.8, 9);
+    for (const k of ['ioMargin', 'overallMargin', 'margin', 'projectedMargin'] as const) expect(part?.[k] ?? 0).toBeGreaterThan(all?.[k] ?? 0);
+  });
 
   it('click campaign: budget = Click Target × A$0.40', () => {
     const r = calculatePinstripe(
@@ -154,25 +167,33 @@ describe('Pinstripe Report tab', () => {
   it('Achieved follows the Type column', () => {
     expect(at(0, 'achieved')).toBe('=IF($B2="Impressions",J2,I2)');
     expect(at(0, 'targeted')).toBe('=IF(E2="","",ROUND(E2+(E2*10%),0))');
-    expect(String(at(0, 'netProfit'))).toContain('SUMIF($AD$2:$AD,$AD2,$T$2:$T)'); // media is in T
+    expect(String(at(0, 'netProfit'))).toContain(`SUMIF($${G}$2:$${G},$${G}2,$${L.media}$2:$${L.media})`); // media
     // Still needed: Total target (E, no buffer) − every IO's delivery.
-    expect(at(0, 'required')).toBe('=IFERROR(IF($E$2="","",MAX($E$2-SUMIF($AD$2:$AD,$AD2,$G$2:$G),0)),"")');
+    expect(at(0, 'required')).toBe(`=IFERROR(IF($E$2="","",MAX($E$2-SUMIF($${G}$2:$${G},$${G}2,$G$2:$G),0)),"")`);
   });
 
   it('Health and days after the impressions, the four margins side by side, Comment last; each margin explained', () => {
-    expect(spec.headers.slice(12, 27)).toEqual([
+    expect(spec.headers.slice(9, 30)).toEqual([
+      'Impressions spent', 'Nova Impressions', 'Non-Nova Impressions', 'Nova %', 'Actual Average CTR', 'Impressions needed',
       'Required Total Impression', 'Campaign Health', 'Remaining Days', 'Margin %', 'Projected Margin %', 'IO Margin %', 'Overall Margin %',
       'Inventory cost', 'FS Service fee', 'Nova fee', 'Budget', 'Net profit', 'Projected Media Cost', 'Projected Net Profit', 'Comment',
     ]);
-    expect(Object.keys(spec.headerNotes ?? {}).map(Number)).toEqual([7, 15, 16, 17, 18]);
+    const C = PINSTRIPE_COL;
+    expect(Object.keys(spec.headerNotes ?? {}).map(Number)).toEqual([C.required, C.novaShare, C.margin, C.projMargin, C.ioMargin, C.overallMargin]);
+    expect(spec.headerNotes?.[C.novaShare]).toContain('Default 100%');
+    expect(spec.headerNotes?.[C.ioMargin]).toContain('− Nova impressions ÷ 1000 × A$0.80');
     expect(spec.headerNotes?.[PINSTRIPE_COL.ioMargin]).toContain('impressions × Budget ÷ impression target');
-    expect(at(0, 'margin')).toBe('=IF(X2="","",X2/W2)');
-    expect(at(0, 'projMargin')).toBe('=IF(Z2="","",Z2/W2)');
+    expect(at(0, 'margin')).toBe(`=IF(${L.netProfit}2="","",${L.netProfit}2/${L.budget}2)`);
+    expect(at(0, 'projMargin')).toBe(`=IF(${L.projNet}2="","",${L.projNet}2/${L.budget}2)`);
   });
 
   it('IO and overall margin columns, with the impression rate taken from the first IO', () => {
-    expect(at(1, 'ioMargin')).toBe('=IFERROR((IF($B3="Impressions",J3*$W$3/$E$3,I3*0.4)-T3*(1+0.15)-(J3/1000)*0.8)/(IF($B3="Impressions",J3*$W$3/$E$3,I3*0.4)),"")');
-    expect(String(at(0, 'overallMargin'))).toContain('SUMIF($AD$2:$AD,$AD2,$I$2:$I)*0.4');
+    const rev = `IF($B3="Impressions",J3*$${L.budget}$3/$E$3,I3*0.4)`;
+    // Revenue counts every impression; the Nova fee only the Nova impressions.
+    expect(at(1, 'ioMargin')).toBe(`=IFERROR((${rev}-${L.media}3*(1+0.15)-(${L.novaImpr}3/1000)*0.8)/(${rev}),"")`);
+    expect(String(at(0, 'overallMargin'))).toContain(`SUMIF($${G}$2:$${G},$${G}2,$I$2:$I)*0.4`);
+    expect(at(0, 'novaShare')).toBe(1);
+    expect(at(1, 'novaImpr')).toBe(`=IF(J3="","",J3*IF(ISNUMBER($${L.novaShare}$3),$${L.novaShare}$3,1))`);
   });
 
   it("a 2nd IO's own Total is main Total − earlier IOs' delivery", () => {

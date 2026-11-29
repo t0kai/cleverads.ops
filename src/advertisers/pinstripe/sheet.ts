@@ -20,6 +20,9 @@ export const PINSTRIPE_COLUMNS = [
   ['required', 'Required (without extra)'],
   ['clicks', 'Clicks'],
   ['impressions', 'Impressions spent'],
+  ['novaImpr', 'Nova Impressions'],
+  ['nonNovaImpr', 'Non-Nova Impressions'],
+  ['novaShare', 'Nova %'],
   ['ctr', 'Actual Average CTR'],
   ['imprNeeded', 'Impressions needed'],
   ['imprTotal', 'Required Total Impression'],
@@ -66,10 +69,15 @@ export const requiredNote = (c: Pick<PinstripeConfig, 'targetBuffer'>) =>
   `Still needed = Total target − every IO's Achieved (clicks, or impressions for impression campaigns). Does not include the ${pct(c.targetBuffer)} extra in Targeted. Shown on the campaign's last IO.`;
 
 /** Hover notes on the four margin headers: what each shows, its formula, and when to look at it. */
-export function marginNotes(c: Pick<PinstripeConfig, 'clientCpc' | 'fsRate' | 'novaCpm' | 'minMargin'>): Record<number, string> {
+/** Hover note on the Nova % header. */
+export const novaShareNote = (c: Pick<PinstripeConfig, 'novaCpm' | 'novaShare'>) =>
+  `Share of impressions that carry the Nova fee (Nova creatives). Default ${shortPct(c.novaShare)}. If part of the campaign runs DV360 / non-Nova creatives, change it on the campaign's first row: Nova Impressions, the Nova fee (A$${c.novaCpm.toFixed(2)} per 1,000 Nova impressions), profit and all four margins recalculate, including for the impressions still to come. Blank counts as ${shortPct(c.novaShare)}.`;
+
+export function marginNotes(c: Pick<PinstripeConfig, 'clientCpc' | 'fsRate' | 'novaCpm' | 'novaShare' | 'minMargin'>): Record<number, string> {
   const fsUp = (1 + c.fsRate).toFixed(2);
   const revenue = `revenue (clicks × A$${c.clientCpc.toFixed(2)}; impression campaigns: impressions × Budget ÷ impression target)`;
   return {
+    [PINSTRIPE_COL.novaShare]: novaShareNote(c),
     [PINSTRIPE_COL.margin]:
       'Shows: how much of the full Budget is left after the media spent so far, the FS fee and the Nova fee.\n' +
       'Formula: (Budget − media spent − FS fee − Nova fee) ÷ Budget\n' +
@@ -80,7 +88,7 @@ export function marginNotes(c: Pick<PinstripeConfig, 'clientCpc' | 'fsRate' | 'n
       `When to use: the main number for decisions. Below ${shortPct(c.minMargin)} → Margin Issue tab.`,
     [PINSTRIPE_COL.ioMargin]:
       "Shows: this IO's own margin on what it has delivered so far.\n" +
-      `Formula: (${revenue} − media × ${fsUp} − impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ revenue\n` +
+      `Formula: (${revenue} − media × ${fsUp} − Nova impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ revenue\n` +
       'When to use: to find which IO is losing money, then pause it or move budget.',
     [PINSTRIPE_COL.overallMargin]:
       "Shows: the same as IO Margin %, for all the campaign's IOs together (on its first row).\n" +
@@ -125,7 +133,9 @@ function rowCells(r: PinstripeRow, x: number, h: number, c: PinstripeConfig): Sh
   // Revenue: clicks × CPC, or impressions at the campaign's budget rate (budget ÷ impression target, on the first IO).
   const revenue = (clicks: string, impressions: string) =>
     `IF($${L.type}${x}="Impressions",${impressions}*$${L.budget}$${h}/$${L.total}$${h},${clicks}*${c.clientCpc})`;
-  const margin = (rev: string, media: string, impressions: string) => `=IFERROR((${rev}-${media}*${fsUp}-(${impressions}/1000)*${c.novaCpm})/(${rev}),"")`;
+  const margin = (rev: string, media: string, novaImpr: string) => `=IFERROR((${rev}-${media}*${fsUp}-(${novaImpr}/1000)*${c.novaCpm})/(${rev}),"")`;
+  // The campaign's Nova % (first row, editable). Blank or text counts as the default.
+  const share = `IF(ISNUMBER($${L.novaShare}$${h}),$${L.novaShare}$${h},${c.novaShare})`;
   const noBudget = `OR(${budget}="",${budget}=0)`;
   // Still needed and Health count from the Total target (no buffer), minus every IO's delivery.
   const tgt = `$${L.total}$${h}`;
@@ -144,6 +154,9 @@ function rowCells(r: PinstripeRow, x: number, h: number, c: PinstripeConfig): Sh
     required: r.isLatest ? iferror(`=IF(${tgt}="","",MAX(${tgt}-${ach},0))`) : null, // still needed, on the last IO only
     clicks: r.clicks,
     impressions: r.impressions,
+    novaImpr: `=IF(${at('impressions')}="","",${at('impressions')}*${share})`,
+    nonNovaImpr: `=IF(${at('impressions')}="","",${at('impressions')}-${at('novaImpr')})`,
+    novaShare: r.isHead ? r.novaShare : null,
     ctr: iferror(`=IF(OR(${at('clicks')}="",${at('impressions')}="",${at('impressions')}=0),"",${at('clicks')}/${at('impressions')})`),
     imprNeeded: r.isLatest
       ? iferror(`=IF(${at('required')}="","",IF($${L.type}${x}="Impressions",${at('required')},IF(OR(${at('ctr')}="",${at('ctr')}=0),"",ROUND(${at('required')}/${at('ctr')},0))))`)
@@ -153,14 +166,14 @@ function rowCells(r: PinstripeRow, x: number, h: number, c: PinstripeConfig): Sh
     days: iferror(`=MAX(0,ROUNDUP(${at('end')}-TODAY(),0))`),
     margin: r.isHead ? `=IF(${at('netProfit')}="","",${at('netProfit')}/${budget})` : null,
     projMargin: r.isHead ? `=IF(${at('projNet')}="","",${at('projNet')}/${budget})` : null,
-    ioMargin: margin(revenue(at('clicks'), at('impressions')), at('media'), at('impressions')),
-    overallMargin: r.isHead ? margin(revenue(sumIf('clicks'), sumIf('impressions')), sumIf('media'), sumIf('impressions')) : null,
+    ioMargin: margin(revenue(at('clicks'), at('impressions')), at('media'), at('novaImpr')),
+    overallMargin: r.isHead ? margin(revenue(sumIf('clicks'), sumIf('impressions')), sumIf('media'), sumIf('novaImpr')) : null,
     media: r.mediaCost,
     fs: iferror(`=IF(${at('media')}="","",${at('media')}*${pct(c.fsRate)})`),
-    // The latest IO is costed on the impressions it still needs; earlier IOs on what they have spent.
+    // Nova, on Nova impressions only: the latest IO on the impressions it still needs × Nova %; earlier IOs on their Nova impressions.
     nova: r.isLatest
-      ? iferror(`=IF(${at('imprTotal')}="","",(${at('imprTotal')}/1000)*${c.novaCpm})`)
-      : `=IF(${at('impressions')}="","",(${at('impressions')}/1000)*${c.novaCpm})`,
+      ? iferror(`=IF(${at('imprTotal')}="","",(${at('imprTotal')}*${share}/1000)*${c.novaCpm})`)
+      : `=IF(${at('novaImpr')}="","",(${at('novaImpr')}/1000)*${c.novaCpm})`,
     budget: budgetCell(r, x, c),
     netProfit: r.isHead ? `=IF(${noBudget},"",${budget}-${sumIf('media')}-${sumIf('fs')}-${sumIf('nova')})` : null,
     projMedia: r.isLatest
@@ -188,6 +201,9 @@ export function pinstripeRowValues(r: PinstripeRow): (number | string | null)[] 
     required: r.required,
     clicks: r.clicks,
     impressions: r.impressions,
+    novaImpr: r.novaImpressions,
+    nonNovaImpr: r.nonNovaImpressions,
+    novaShare: r.novaShare,
     ctr: r.ctr,
     imprNeeded: r.impressionsNeeded,
     imprTotal: r.impressionsTotal,

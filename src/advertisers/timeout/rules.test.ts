@@ -4,7 +4,7 @@ import { ValidationError } from '@/shared/errors';
 import { TIMEOUT_DEFAULTS, parseTimeOutConfig } from './config';
 import { groupTimeOutCampaigns, splitTimeOutName } from './names';
 import { calculateTimeOut, ioMargin, type TimeOutTarget } from './rules';
-import { TIMEOUT_COL, TIMEOUT_GROUP_KEY_COLUMN, TIMEOUT_HEADERS, buildTimeOutSheetSpec } from './sheet';
+import { TIMEOUT_COL, TIMEOUT_GROUP_KEY_COLUMN, TIMEOUT_HEADERS, TIMEOUT_LETTER as L, buildTimeOutSheetSpec } from './sheet';
 
 // Made-up campaigns shaped like the real Time Out export; numbers worked out by hand.
 const day = (d: number) => serialFromYmd(2026, 10, d);
@@ -47,7 +47,21 @@ describe('calculateTimeOut', () => {
     io('Harbour Gin | Launch GC 2nd 3rd', 21, 1593, 1.85),
     io('Harbour Gin | Launch GC', 136, 17417, 21.73),
   ];
-  const r = calculateTimeOut({ today, rows, targets: new Map([['harbour gin | launch gc', target({ clicks: 3000 })]]) }, TIMEOUT_DEFAULTS);
+  // These checks cover the Nova maths, so they run with every impression on Nova creatives (Time Out's default is 0%).
+  const allNova = parseTimeOutConfig({ novaShare: 1 });
+  const r = calculateTimeOut({ today, rows, targets: new Map([['harbour gin | launch gc', target({ clicks: 3000 })]]) }, allNova);
+
+  it('by default (non-Nova creatives) charges no Nova fee; a Nova % puts it back on that share', () => {
+    const none = calculateTimeOut({ today, rows, targets: new Map([['harbour gin | launch gc', target({ clicks: 3000 })]]) }, TIMEOUT_DEFAULTS);
+    expect(TIMEOUT_DEFAULTS.novaShare).toBe(0);
+    expect(none.rows[0]).toMatchObject({ novaShare: 0, novaImpressions: 0, nonNovaImpressions: 17417, novaFee: 0 });
+    expect(none.rows.every((x) => (x.novaFee ?? 0) === 0)).toBe(true);
+    expect(none.rows[0]?.ioMargin).toBeCloseTo((136 * 0.3 - 21.73 * 1.15) / (136 * 0.3), 12);
+    const half = calculateTimeOut({ today, rows, targets: new Map([['harbour gin | launch gc', target({ clicks: 3000 })]]) }, parseTimeOutConfig({ novaShare: 0.5 }));
+    expect(half.rows[0]).toMatchObject({ novaShare: 0.5, novaImpressions: 8708.5 });
+    expect(half.rows[0]?.novaFee).toBeCloseTo(8.7085 * 0.8, 12);
+    expect(half.rows[1]?.novaShare).toBeNull(); // the campaign's Nova % sits on its first row
+  });
 
   it('one budget = target × A$0.30; Targeted on the main IO, what is still needed on the last IO', () => {
     expect(r.groups).toHaveLength(1);
@@ -124,7 +138,8 @@ describe('Time Out Report tab', () => {
   it('has Campaign Type, Health and days after the impressions, the four margins side by side, Comment last', () => {
     expect(spec.headers[1]).toBe('Campaign Type');
     expect(spec.headers).not.toContain('Required Clicks / Day');
-    expect(spec.headers.slice(11, 26)).toEqual([
+    expect(spec.headers.slice(9, 29)).toEqual([
+      'Impressions spent', 'Nova Impressions', 'Non-Nova Impressions', 'Nova %', 'Impression needed for required clicks',
       'Required Total Impression', 'Campaign Health', 'Remaining Days', 'Margin %', 'Projected Margin %', 'IO Margin %', 'Overall Margin %',
       'Inventory cost', 'FS Service fee', 'Nova fee', 'Budget', 'Net profit', 'Projected Media Cost', 'Projected Net Profit', 'Comment',
     ]);
@@ -133,31 +148,36 @@ describe('Time Out Report tab', () => {
     expect(spec.rows.every((row) => row.length === TIMEOUT_HEADERS.length)).toBe(true);
     expect(spec.rows.every((row) => row[1]?.value === 'CPC')).toBe(true);
     // Notes: Required, and what each of the four margins shows, its formula and when to use it.
-    expect(Object.keys(spec.headerNotes ?? {}).map(Number)).toEqual([7, 14, 15, 16, 17]);
+    const C = TIMEOUT_COL;
+    expect(Object.keys(spec.headerNotes ?? {}).map(Number)).toEqual([C.required, C.novaShare, C.margin, C.projMargin, C.ioMargin, C.overallMargin]);
+    expect(spec.headerNotes?.[C.novaShare]).toContain('Default 0%: Time Out runs non-Nova creatives');
     expect(spec.headerNotes?.[TIMEOUT_COL.ioMargin]).toContain('clicks × A$0.30');
     expect(spec.headerNotes?.[TIMEOUT_COL.projMargin]).toContain('When to use: the main number for decisions.');
   });
 
   it('uses Time Out rates in the formulas', () => {
     const at = (row: number, k: keyof typeof TIMEOUT_COL) => cell(row, TIMEOUT_COL[k]);
+    const G = L.groupKey;
     expect(at(0, 'budget')).toBe('=IF(E2="","",E2*0.3)'); // budget on the main only
     expect(at(1, 'budget')).toBeNull();
-    expect(at(1, 'ioMargin')).toBe('=IFERROR((G3*0.3-S3*(1+0.15)-(J3/1000)*0.8)/(G3*0.3),"")'); // media is in S
-    expect(String(at(0, 'overallMargin'))).toContain('SUMIF($AC$2:$AC,$AC2,$G$2:$G)*0.3');
+    expect(at(1, 'ioMargin')).toBe(`=IFERROR((G3*0.3-${L.media}3*(1+0.15)-(${L.novaImpr}3/1000)*0.8)/(G3*0.3),"")`); // Nova fee on Nova impressions
+    expect(String(at(0, 'overallMargin'))).toContain(`SUMIF($${G}$2:$${G},$${G}2,$G$2:$G)*0.3`);
     expect(at(1, 'overallMargin')).toBeNull();
-    expect(String(at(0, 'netProfit'))).toContain('SUMIF($AC$2:$AC,$AC2,$S$2:$S)');
-    expect(at(0, 'nova')).toBe('=IF(J2="","",(J2/1000)*0.8)'); // main is not the latest IO: Nova on spend
-    expect(at(0, 'projMedia')).toBe('=S2');
-    expect(at(0, 'margin')).toBe('=IF(W2="","",W2/V2)');
-    expect(at(0, 'projMargin')).toBe('=IF(Y2="","",Y2/V2)');
+    expect(String(at(0, 'netProfit'))).toContain(`SUMIF($${G}$2:$${G},$${G}2,$${L.media}$2:$${L.media})`);
+    expect(at(0, 'nova')).toBe(`=IF(${L.novaImpr}2="","",(${L.novaImpr}2/1000)*0.8)`); // main is not the latest IO: Nova on its Nova impressions
+    expect(at(0, 'novaShare')).toBe(0); // Time Out: 0% Nova by default
+    expect(at(1, 'novaImpr')).toBe(`=IF(J3="","",J3*IF(ISNUMBER($${L.novaShare}$2),$${L.novaShare}$2,0))`);
+    expect(at(0, 'projMedia')).toBe(`=${L.media}2`);
+    expect(at(0, 'margin')).toBe(`=IF(${L.netProfit}2="","",${L.netProfit}2/${L.budget}2)`);
+    expect(at(0, 'projMargin')).toBe(`=IF(${L.projNet}2="","",${L.projNet}2/${L.budget}2)`);
     expect(at(0, 'targeted')).toBe('=IF(E2="","",ROUND(E2+(E2*10%),0))');
     // The 2nd IO's own Total (main Total − main's clicks) and Targeted (+10%).
     expect(at(1, 'total')).toBe('=IF($E$2="","",MAX($E$2-SUM($G$2:G2),0))');
     expect(at(1, 'targeted')).toBe('=IF(E3="","",ROUND(E3+(E3*10%),0))');
     expect(at(0, 'required')).toBeNull(); // Required only on the last IO
-    expect(at(1, 'required')).toBe('=IFERROR(IF($E$2="","",MAX($E$2-SUMIF($AC$2:$AC,$AC3,$G$2:$G),0)),"")');
-    expect(String(at(0, 'health'))).toContain('SUMIF($AC$2:$AC,$AC2,$G$2:$G)>=$E$2'); // campaign health on every IO
-    expect(at(2, 'required')).toBe('=IFERROR(IF($E$4="","",MAX($E$4-SUMIF($AC$2:$AC,$AC4,$G$2:$G),0)),"")'); // single IO: its own row
+    expect(at(1, 'required')).toBe(`=IFERROR(IF($E$2="","",MAX($E$2-SUMIF($${G}$2:$${G},$${G}3,$G$2:$G),0)),"")`);
+    expect(String(at(0, 'health'))).toContain(`SUMIF($${G}$2:$${G},$${G}2,$G$2:$G)>=$E$2`); // campaign health on every IO
+    expect(at(2, 'required')).toBe(`=IFERROR(IF($E$4="","",MAX($E$4-SUMIF($${G}$2:$${G},$${G}4,$G$2:$G),0)),"")`); // single IO: its own row
     expect(at(2, 'total')).toBe(6900);
   });
 

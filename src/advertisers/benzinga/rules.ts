@@ -63,6 +63,11 @@ export interface BenzingaRow {
   readonly required: number | null; // H (Total − every IO's Achieved, last IO only)
   readonly clicks: number; // I
   readonly impressions: number; // J
+  /** Impressions that carry the Nova fee = impressions × the campaign's Nova %. */
+  readonly novaImpressions: number;
+  readonly nonNovaImpressions: number;
+  /** The campaign's Nova % (first row only; the sheet cell is editable). */
+  readonly novaShare: number | null;
   readonly ctr: number | null; // K
   readonly impressionsNeeded: number | null; // L
   readonly impressionsTotal: number | null; // M
@@ -138,10 +143,10 @@ export function daysLeft(end: number | null, today: number): number | null {
   return Math.max(0, sheetRoundUp(end - today, 0));
 }
 
-/** (revenue − media − platform fee − Nova fee on impressions spent) ÷ revenue, all A$. Blank without revenue. */
-export function deliveredMargin(revenueAud: number | null, mediaCost: number, impressions: number, config: Pick<BenzingaConfig, 'fsRate' | 'novaCpm'>): number | null {
+/** (revenue − media − platform fee − Nova fee on Nova impressions) ÷ revenue, all A$. Blank without revenue. */
+export function deliveredMargin(revenueAud: number | null, mediaCost: number, novaImpressions: number, config: Pick<BenzingaConfig, 'fsRate' | 'novaCpm'>): number | null {
   if (revenueAud == null || revenueAud <= 0) return null;
-  return (revenueAud - mediaCost * (1 + config.fsRate) - (impressions / 1000) * config.novaCpm) / revenueAud;
+  return (revenueAud - mediaCost * (1 + config.fsRate) - (novaImpressions / 1000) * config.novaCpm) / revenueAud;
 }
 
 const sumOrNull = (values: readonly (number | null)[]) => (values.some((v) => v != null) ? sumBlanks(values) : null);
@@ -235,7 +240,10 @@ export function calculateBenzinga(input: BenzingaInput, config: BenzingaConfig):
       const M = L == null ? null : impressions + L;
       // The latest IO is costed on the impressions it still needs; earlier IOs (and a latest IO with nothing to
       // work out) on what they have spent.
-      const P = ((isLatest && M != null ? M : impressions) / 1000) * config.novaCpm;
+      // Nova fee on Nova impressions only (impressions × Nova %; default 100%, Nov 2026).
+      const share = config.novaShare;
+      const novaImpr = impressions * share;
+      const P = (((isLatest && M != null ? M : impressions) * share) / 1000) * config.novaCpm;
       const Q = isHead && t ? (type === 'CPC' ? (E == null ? null : E * config.clientCpcUsd) : t.budgetUsd) : null;
       const R = isHead && t ? t.fx : null;
       let comment = '';
@@ -256,6 +264,9 @@ export function calculateBenzinga(input: BenzingaInput, config: BenzingaConfig):
         required: H,
         clicks,
         impressions,
+        novaImpressions: novaImpr,
+        nonNovaImpressions: impressions - novaImpr,
+        novaShare: isHead ? share : null,
         ctr: K,
         impressionsNeeded: L,
         impressionsTotal: M,
@@ -287,7 +298,7 @@ export function calculateBenzinga(input: BenzingaInput, config: BenzingaConfig):
       if (type === 'CPM') return S == null || !head.totalTarget ? null : (impressions * S) / head.totalTarget;
       return null;
     };
-    const overall = deliveredMargin(revenueOf(sumBlanks(partial.map((r) => r.clicks)), sumBlanks(partial.map((r) => r.impressions))), sumN, sumBlanks(partial.map((r) => r.impressions)), config);
+    const overall = deliveredMargin(revenueOf(sumBlanks(partial.map((r) => r.clicks)), sumBlanks(partial.map((r) => r.impressions))), sumN, sumBlanks(partial.map((r) => r.novaImpressions)), config);
 
     const rows: BenzingaRow[] = partial.map((r) => {
       const T = r.isHead && hasBudget ? S - sumN - sumO - sumP : null;
@@ -299,7 +310,7 @@ export function calculateBenzinga(input: BenzingaInput, config: BenzingaConfig):
         margin: T == null || S == null ? null : T / S,
         projectedNetProfit: AA,
         projectedMargin: AA == null || S == null ? null : AA / S,
-        ioMargin: deliveredMargin(revenueOf(r.clicks, r.impressions), r.mediaCost, r.impressions, config),
+        ioMargin: deliveredMargin(revenueOf(r.clicks, r.impressions), r.mediaCost, r.novaImpressions, config),
         overallMargin: r.isHead ? overall : null,
       };
     });

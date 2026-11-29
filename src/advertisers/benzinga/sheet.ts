@@ -20,6 +20,9 @@ export const BENZINGA_COLUMNS = [
   ['required', 'Required (without extra)'],
   ['clicks', 'Clicks'],
   ['impressions', 'Impressions spent'],
+  ['novaImpr', 'Nova Impressions'],
+  ['nonNovaImpr', 'Non-Nova Impressions'],
+  ['novaShare', 'Nova %'],
   ['ctr', 'Actual Average CTR'],
   ['imprNeeded', 'Impressions needed'],
   ['imprTotal', 'Required Total Impression'],
@@ -68,12 +71,13 @@ const shortPct = (rate: number) => `${+(rate * 100).toFixed(2)}%`;
 const iferror = (f: string) => `=IFERROR(${f.replace(/^=/, '')},"")`;
 const L = BENZINGA_LETTER;
 
-export function headerNotes(c: Pick<BenzingaConfig, 'targetBuffer' | 'fsRate' | 'clientCpcUsd' | 'novaCpm' | 'minMargin'>): Record<number, string> {
+export function headerNotes(c: Pick<BenzingaConfig, 'targetBuffer' | 'fsRate' | 'clientCpcUsd' | 'novaCpm' | 'novaShare' | 'minMargin'>): Record<number, string> {
   const fsUp = (1 + c.fsRate).toFixed(4);
   const revenue = `revenue in A$ (CPC: clicks × US$${c.clientCpcUsd.toFixed(2)} × USD → AUD rate; CPM: impressions × Budget (AUD) ÷ impression target)`;
   return {
     [BENZINGA_REQUIRED_COLUMN]: `Still needed = Total target − every IO's Achieved (clicks for CPC, impressions for CPM). Does not include the ${pct(c.targetBuffer)} extra in Targeted. Shown on the campaign's last IO. Blank for CPCV: views are not in the DV360 CSV.`,
     [BENZINGA_FEE_COLUMN]: `${+(c.fsRate * 100).toFixed(4)}% of inventory cost (4.5% ÷ 1.1), as in the Campaign Tracker.`,
+    [BENZINGA_COL.novaShare]: `Share of impressions that carry the Nova fee (Nova creatives). Default ${shortPct(c.novaShare)}. If part of the campaign runs DV360 / non-Nova creatives, change it on the campaign's first row: Nova Impressions, the Nova fee (A$${c.novaCpm.toFixed(2)} per 1,000 Nova impressions), profit and all four margins recalculate, including for the impressions still to come. Blank counts as ${shortPct(c.novaShare)}.`,
     [BENZINGA_RATE_COLUMN]: 'A$ per US$1, from the Campaign Tracker. A campaign split by month uses its rows together: Budget (AUD) = each row\'s US$ × its own rate.',
     [BENZINGA_COL.margin]:
       'Shows: how much of the full Budget (AUD) is left after the media spent so far, the platform fee and the Nova fee.\n' +
@@ -85,7 +89,7 @@ export function headerNotes(c: Pick<BenzingaConfig, 'targetBuffer' | 'fsRate' | 
       `When to use: the main number for decisions. Below ${shortPct(c.minMargin)} → Margin Issue tab.`,
     [BENZINGA_COL.ioMargin]:
       "Shows: this IO's own margin on what it has delivered so far. Blank for CPCV (views are not in the CSV).\n" +
-      `Formula: (${revenue} − media × ${fsUp} − impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ revenue\n` +
+      `Formula: (${revenue} − media × ${fsUp} − Nova impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ revenue\n` +
       'When to use: to find which IO is losing money, then pause it or move budget.',
     [BENZINGA_COL.overallMargin]:
       "Shows: the same as IO Margin %, for all the campaign's IOs together (on its first row).\n" +
@@ -121,7 +125,9 @@ function rowCells(r: BenzingaRow, x: number, h: number, c: BenzingaConfig): Shee
   // Revenue in A$: CPC = clicks × US$ CPC × rate; CPM = impressions at the campaign's A$ rate (Budget (AUD) ÷ target).
   const revenue = (clicks: string, impressions: string) =>
     `IF(${type}="CPM",${impressions}*$${L.budgetAud}$${h}/$${L.total}$${h},IF(${type}="CPC",${clicks}*${c.clientCpcUsd}*$${L.fx}$${h},""))`;
-  const margin = (rev: string, media: string, impressions: string) => `=IFERROR((${rev}-${media}*${fsUp}-(${impressions}/1000)*${c.novaCpm})/(${rev}),"")`;
+  const margin = (rev: string, media: string, novaImpr: string) => `=IFERROR((${rev}-${media}*${fsUp}-(${novaImpr}/1000)*${c.novaCpm})/(${rev}),"")`;
+  // The campaign's Nova % (first row, editable). Blank or text counts as the default.
+  const share = `IF(ISNUMBER($${L.novaShare}$${h}),$${L.novaShare}$${h},${c.novaShare})`;
   const aud = at('budgetAud');
   const noBudget = `OR(${aud}="",${aud}=0)`;
   // Still needed and Health count from the Total target (no buffer), minus every IO's delivery.
@@ -141,6 +147,9 @@ function rowCells(r: BenzingaRow, x: number, h: number, c: BenzingaConfig): Shee
     required: r.isLatest ? iferror(`=IF(OR(${type}="CPCV",${tgt}=""),"",MAX(${tgt}-${ach},0))`) : null, // still needed, last IO only
     clicks: r.clicks,
     impressions: r.impressions,
+    novaImpr: `=${at('impressions')}*${share}`,
+    nonNovaImpr: `=${at('impressions')}-${at('novaImpr')}`,
+    novaShare: r.isHead ? r.novaShare : null,
     ctr: iferror(`=IF(OR(${at('clicks')}="",${at('impressions')}="",${at('impressions')}=0),"",${at('clicks')}/${at('impressions')})`),
     imprNeeded: r.isLatest
       ? iferror(`=IF(${at('required')}="","",IF(${type}="CPM",${at('required')},IF(OR(${at('ctr')}="",${at('ctr')}=0),"",ROUND(${at('required')}/${at('ctr')},0))))`)
@@ -150,14 +159,14 @@ function rowCells(r: BenzingaRow, x: number, h: number, c: BenzingaConfig): Shee
     days: r.end == null ? null : `=MAX(0,ROUNDUP(${at('end')}-TODAY(),0))`,
     margin: r.isHead ? `=IF(${at('netAud')}="","",${at('netAud')}/${aud})` : null,
     projMargin: r.isHead ? `=IF(${at('projNet')}="","",${at('projNet')}/${aud})` : null,
-    ioMargin: margin(revenue(at('clicks'), at('impressions')), at('media'), at('impressions')),
-    overallMargin: r.isHead ? margin(revenue(sumIf('clicks'), sumIf('impressions')), sumIf('media'), sumIf('impressions')) : null,
+    ioMargin: margin(revenue(at('clicks'), at('impressions')), at('media'), at('novaImpr')),
+    overallMargin: r.isHead ? margin(revenue(sumIf('clicks'), sumIf('impressions')), sumIf('media'), sumIf('novaImpr')) : null,
     media: r.mediaCost,
     fs: `=${at('media')}*${pct(c.fsRate)}`,
-    // The latest IO is costed on the impressions it still needs; earlier IOs on what they have spent.
+    // Nova, on Nova impressions only: the latest IO on the impressions it still needs × Nova %; earlier IOs on their Nova impressions.
     nova: r.isLatest
-      ? `=(IF(${at('imprTotal')}="",${at('impressions')},${at('imprTotal')})/1000)*${c.novaCpm}`
-      : `=(${at('impressions')}/1000)*${c.novaCpm}`,
+      ? `=(IF(${at('imprTotal')}="",${at('impressions')},${at('imprTotal')})*${share}/1000)*${c.novaCpm}`
+      : `=(${at('novaImpr')}/1000)*${c.novaCpm}`,
     budgetUsd: !r.isHead ? null : r.type === 'CPC' && r.totalTarget != null ? `=IF(${total}="","",${total}*${c.clientCpcUsd})` : r.budgetUsd,
     fx: r.isHead ? r.fx : null,
     budgetAud: r.isHead ? `=IF(OR(${at('budgetUsd')}="",${at('fx')}=""),"",${at('budgetUsd')}*${at('fx')})` : null,
@@ -188,6 +197,9 @@ export function benzingaRowValues(r: BenzingaRow): (number | string | null)[] {
     required: r.required,
     clicks: r.clicks,
     impressions: r.impressions,
+    novaImpr: r.novaImpressions,
+    nonNovaImpr: r.nonNovaImpressions,
+    novaShare: r.novaShare,
     ctr: r.ctr,
     imprNeeded: r.impressionsNeeded,
     imprTotal: r.impressionsTotal,

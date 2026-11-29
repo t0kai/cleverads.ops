@@ -20,6 +20,9 @@ export const UFURNISH_COLUMNS = [
   ['required', 'Required (without extra)'],
   ['clicks', 'Clicks'],
   ['impressions', 'Impressions spent'],
+  ['novaImpr', 'Nova Impressions'],
+  ['nonNovaImpr', 'Non-Nova Impressions'],
+  ['novaShare', 'Nova %'],
   ['ctr', 'Actual Average CTR'],
   ['imprNeeded', 'Impressions needed'],
   ['imprTotal', 'Required Total Impression'],
@@ -63,10 +66,11 @@ const iferror = (f: string) => `=IFERROR(${f.replace(/^=/, '')},"")`;
 const L = UFURNISH_LETTER;
 
 /** Hover notes: Required, the A$ budget, and what each of the four margins shows, its formula and when to look at it. */
-export function headerNotes(c: Pick<UfurnishConfig, 'targetBuffer' | 'fsRate' | 'novaCpm' | 'minMargin'>): Record<number, string> {
+export function headerNotes(c: Pick<UfurnishConfig, 'targetBuffer' | 'fsRate' | 'novaCpm' | 'novaShare' | 'minMargin'>): Record<number, string> {
   const fsUp = (1 + c.fsRate).toFixed(2);
   return {
     [UFURNISH_COL.required]: `Clicks still needed = Total target − every IO's Achieved clicks (IO + IO 2 + IO 3). Does not include the ${pct(c.targetBuffer)} extra in Targeted. Shown on the campaign's last IO. Blank for CPCV: views are not in the DV360 CSV.`,
+    [UFURNISH_COL.novaShare]: `Share of impressions that carry the Nova fee (Nova creatives). Default ${shortPct(c.novaShare)}. If part of the campaign runs DV360 / non-Nova creatives, change it on the campaign's first row: Nova Impressions, the Nova fee (A$${c.novaCpm.toFixed(2)} per 1,000 Nova impressions), profit and all four margins recalculate, including for the impressions still to come. Blank counts as ${shortPct(c.novaShare)}.`,
     [UFURNISH_COL.budgetAud]: 'From the Campaign Tracker\'s Budget (AUD): the client\'s £ budget converted to A$. Every margin is worked out in A$.',
     [UFURNISH_COL.margin]:
       'Shows: how much of the full Budget (AUD) is left after the media spent so far, the FS fee and the Nova fee.\n' +
@@ -78,7 +82,7 @@ export function headerNotes(c: Pick<UfurnishConfig, 'targetBuffer' | 'fsRate' | 
       `When to use: the main number for decisions. Below ${shortPct(c.minMargin)} → Margin Issue tab.`,
     [UFURNISH_COL.ioMargin]:
       "Shows: this IO's own margin on what it has delivered so far. Blank for CPCV (views are not in the CSV).\n" +
-      `Formula: (clicks × A$ per click − media × ${fsUp} − impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ (clicks × A$ per click), where A$ per click = Budget (AUD) ÷ click target\n` +
+      `Formula: (clicks × A$ per click − media × ${fsUp} − Nova impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ (clicks × A$ per click), where A$ per click = Budget (AUD) ÷ click target\n` +
       'When to use: to find which IO is losing money, then pause it or move budget.',
     [UFURNISH_COL.overallMargin]:
       "Shows: the same as IO Margin %, for all the campaign's IOs together (on its first row).\n" +
@@ -113,7 +117,9 @@ function rowCells(r: UfurnishRow, x: number, h: number, c: UfurnishConfig): Shee
   const type = `$${L.type}${x}`;
   // Revenue in A$: clicks × (Budget (AUD) ÷ click target), both on the campaign's first row. CPCV: blank.
   const revenue = (clicks: string) => `IF(${type}="CPC",${clicks}*$${L.budgetAud}$${h}/$${L.total}$${h},"")`;
-  const margin = (rev: string, media: string, impressions: string) => `=IFERROR((${rev}-${media}*${fsUp}-(${impressions}/1000)*${c.novaCpm})/(${rev}),"")`;
+  const margin = (rev: string, media: string, novaImpr: string) => `=IFERROR((${rev}-${media}*${fsUp}-(${novaImpr}/1000)*${c.novaCpm})/(${rev}),"")`;
+  // The campaign's Nova % (first row, editable). Blank or text counts as the default.
+  const share = `IF(ISNUMBER($${L.novaShare}$${h}),$${L.novaShare}$${h},${c.novaShare})`;
   const aud = at('budgetAud');
   const noBudget = `OR(${aud}="",${aud}=0)`;
   // Still needed and Health count from the Total target (no buffer), minus every IO's clicks.
@@ -133,6 +139,9 @@ function rowCells(r: UfurnishRow, x: number, h: number, c: UfurnishConfig): Shee
     required: r.isLatest ? iferror(`=IF(OR(${type}="CPCV",${tgt}=""),"",MAX(${tgt}-${ach},0))`) : null, // still needed, last IO only
     clicks: r.clicks,
     impressions: r.impressions,
+    novaImpr: `=${at('impressions')}*${share}`,
+    nonNovaImpr: `=${at('impressions')}-${at('novaImpr')}`,
+    novaShare: r.isHead ? r.novaShare : null,
     ctr: iferror(`=IF(OR(${at('clicks')}="",${at('impressions')}="",${at('impressions')}=0),"",${at('clicks')}/${at('impressions')})`),
     imprNeeded: r.isLatest ? iferror(`=IF(OR(${at('required')}="",${at('ctr')}="",${at('ctr')}=0),"",ROUND(${at('required')}/${at('ctr')},0))`) : null,
     imprTotal: r.isLatest ? iferror(`=IF(OR(${at('impressions')}="",${at('imprNeeded')}=""),"",${at('impressions')}+${at('imprNeeded')})`) : null,
@@ -140,14 +149,14 @@ function rowCells(r: UfurnishRow, x: number, h: number, c: UfurnishConfig): Shee
     days: r.end == null ? null : `=MAX(0,ROUNDUP(${at('end')}-TODAY(),0))`,
     margin: r.isHead ? `=IF(${at('netProfit')}="","",${at('netProfit')}/${aud})` : null,
     projMargin: r.isHead ? `=IF(${at('projNet')}="","",${at('projNet')}/${aud})` : null,
-    ioMargin: margin(revenue(at('clicks')), at('media'), at('impressions')),
-    overallMargin: r.isHead ? margin(revenue(sumIf('clicks')), sumIf('media'), sumIf('impressions')) : null,
+    ioMargin: margin(revenue(at('clicks')), at('media'), at('novaImpr')),
+    overallMargin: r.isHead ? margin(revenue(sumIf('clicks')), sumIf('media'), sumIf('novaImpr')) : null,
     media: r.mediaCost,
     fs: `=${at('media')}*${pct(c.fsRate)}`,
-    // The latest IO is costed on the impressions it still needs; earlier IOs on what they have spent.
+    // Nova, on Nova impressions only: the latest IO on the impressions it still needs × Nova %; earlier IOs on their Nova impressions.
     nova: r.isLatest
-      ? `=(IF(${at('imprTotal')}="",${at('impressions')},${at('imprTotal')})/1000)*${c.novaCpm}`
-      : `=(${at('impressions')}/1000)*${c.novaCpm}`,
+      ? `=(IF(${at('imprTotal')}="",${at('impressions')},${at('imprTotal')})*${share}/1000)*${c.novaCpm}`
+      : `=(${at('novaImpr')}/1000)*${c.novaCpm}`,
     budgetGbp: r.isHead ? r.budgetGbp : null,
     budgetAud: r.isHead ? r.budgetAud : null,
     netProfit: r.isHead ? `=IF(${noBudget},"",${aud}-${sumIf('media')}-${sumIf('fs')}-${sumIf('nova')})` : null,
@@ -176,6 +185,9 @@ export function ufurnishRowValues(r: UfurnishRow): (number | string | null)[] {
     required: r.required,
     clicks: r.clicks,
     impressions: r.impressions,
+    novaImpr: r.novaImpressions,
+    nonNovaImpr: r.nonNovaImpressions,
+    novaShare: r.novaShare,
     ctr: r.ctr,
     imprNeeded: r.impressionsNeeded,
     imprTotal: r.impressionsTotal,

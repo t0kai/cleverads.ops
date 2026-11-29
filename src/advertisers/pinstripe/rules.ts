@@ -46,6 +46,11 @@ export interface PinstripeRow {
   readonly required: number | null; // H
   readonly clicks: number; // I
   readonly impressions: number; // J
+  /** Impressions that carry the Nova fee = impressions × the campaign's Nova %. */
+  readonly novaImpressions: number;
+  readonly nonNovaImpressions: number;
+  /** The campaign's Nova % (first row only; the sheet cell is editable). */
+  readonly novaShare: number | null;
   readonly ctr: number | null; // K
   readonly impressionsNeeded: number | null; // L
   readonly impressionsTotal: number | null; // M
@@ -126,12 +131,12 @@ export function daysLeft(end: number | null, today: number): number | null {
 type Draft = Omit<PinstripeRow, 'netProfit' | 'margin' | 'projectedNetProfit' | 'projectedMargin' | 'ioMargin' | 'overallMargin'>;
 
 /**
- * Margin on what has been delivered so far: (revenue − media − FS fee − Nova fee on impressions spent) ÷ revenue.
+ * Margin on what has been delivered so far: (revenue − media − FS fee − Nova fee on Nova impressions) ÷ revenue.
  * Revenue is clicks × CPC, or for an impression campaign impressions × (budget ÷ impression target). Blank without revenue.
  */
-export function deliveredMargin(revenue: number | null, mediaCost: number, impressions: number, config: Pick<PinstripeConfig, 'fsRate' | 'novaCpm'>): number | null {
+export function deliveredMargin(revenue: number | null, mediaCost: number, novaImpressions: number, config: Pick<PinstripeConfig, 'fsRate' | 'novaCpm'>): number | null {
   if (revenue == null || revenue <= 0) return null;
-  return (revenue - mediaCost * (1 + config.fsRate) - (impressions / 1000) * config.novaCpm) / revenue;
+  return (revenue - mediaCost * (1 + config.fsRate) - (novaImpressions / 1000) * config.novaCpm) / revenue;
 }
 
 export function calculatePinstripe(input: PinstripeInput, config: PinstripeConfig): PinstripeResult {
@@ -185,7 +190,10 @@ export function calculatePinstripe(input: PinstripeInput, config: PinstripeConfi
       const M = L == null ? null : impressions + L;
       const O = N * config.fsRate;
       // Money: what is still to come is costed once, on the latest IO; earlier IOs count what they have spent.
-      const P = isLatest ? (M == null ? null : (M / 1000) * config.novaCpm) : (impressions / 1000) * config.novaCpm;
+      // Nova fee on Nova impressions only (impressions × Nova %; default 100%, Nov 2026).
+      const share = config.novaShare;
+      const novaImpr = impressions * share;
+      const P = isLatest ? (M == null ? null : ((M * share) / 1000) * config.novaCpm) : (novaImpr / 1000) * config.novaCpm;
       let Q: number | null = null;
       if (!isChild) {
         if (type === 'Clicks') Q = D == null ? null : D * config.clientCpc;
@@ -208,6 +216,9 @@ export function calculatePinstripe(input: PinstripeInput, config: PinstripeConfi
         required: H,
         clicks,
         impressions,
+        novaImpressions: novaImpr,
+        nonNovaImpressions: impressions - novaImpr,
+        novaShare: i === 0 ? share : null,
         ctr: K,
         impressionsNeeded: L,
         impressionsTotal: M,
@@ -236,7 +247,7 @@ export function calculatePinstripe(input: PinstripeInput, config: PinstripeConfi
     const overall = deliveredMargin(
       revenueOf(sumBlanks(partial.map((r) => r.clicks)), sumBlanks(partial.map((r) => r.impressions))),
       sumN,
-      sumBlanks(partial.map((r) => r.impressions)),
+      sumBlanks(partial.map((r) => r.novaImpressions)),
       config,
     );
 
@@ -251,7 +262,7 @@ export function calculatePinstripe(input: PinstripeInput, config: PinstripeConfi
         margin: R == null || Q == null ? null : R / Q,
         projectedNetProfit: X,
         projectedMargin: X == null || Q == null ? null : X / Q,
-        ioMargin: deliveredMargin(revenueOf(r.clicks, r.impressions), r.mediaCost, r.impressions, config),
+        ioMargin: deliveredMargin(revenueOf(r.clicks, r.impressions), r.mediaCost, r.novaImpressions, config),
         overallMargin: r.isHead ? overall : null,
       };
     });

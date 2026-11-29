@@ -105,7 +105,8 @@ function numberFormats(sheetId: number, rowCount: number): object[] {
   const C = PINSTRIPE_COL;
   return [
     fmt(C.start, C.end + 1, 'DATE', 'dd/MM/yyyy'),
-    fmt(C.total, C.impressions + 1, 'NUMBER', '#,##0'),
+    fmt(C.total, C.nonNovaImpr + 1, 'NUMBER', '#,##0'),
+    fmt(C.novaShare, C.novaShare + 1, 'PERCENT', '0%'),
     fmt(C.ctr, C.ctr + 1, 'PERCENT', '0.00%'),
     fmt(C.imprNeeded, C.imprTotal + 1, 'NUMBER', '#,##0'),
     fmt(C.margin, C.overallMargin + 1, 'PERCENT', '0.00%'), // the four margins, side by side
@@ -134,6 +135,7 @@ export function conditionalRules(sheetId: number, c: PinstripeConfig): object[] 
     custom(`=$${L.type}2="Impressions"`, col('type'), bg('#EDE7F6')),
     red('ioMargin'),
     red('overallMargin'),
+    custom(`=ISNUMBER($${L.novaShare}2)`, col('novaShare'), bg('#FFF2CC')), // the editable Nova % cell
   ];
   return rules.map((rule, index) => ({ addConditionalFormatRule: { rule, index } }));
 }
@@ -165,7 +167,8 @@ export function settingsRows(c: PinstripeConfig, trackerTab: string): string[][]
     ['Impression campaigns: budget', 'Budget (AUD) from the Campaign Tracker'],
     ['Target buffer', pct(c.targetBuffer)],
     ['FS service fee', `${pct(c.fsRate)} of media cost`],
-    ['Nova fee', `A$${c.novaCpm.toFixed(2)} per 1,000 impressions`],
+    ['Nova fee', `A$${c.novaCpm.toFixed(2)} per 1,000 Nova impressions`],
+    ['Nova %', `${pct(c.novaShare)} by default (Nova creatives). Change it on a campaign's first row; the Nova fee and margins follow`],
     ['Minimum margin', pct(c.minMargin)],
     ['Urgent window', `${c.urgentDays} days`],
     ['Healthy CTR', `${pct(c.ctrLow)}–${pct(c.ctrHigh)}`],

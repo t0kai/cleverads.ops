@@ -42,6 +42,11 @@ export interface TimeOutRow {
   readonly requiredClicks: number | null; // H
   readonly ctr: number | null; // I
   readonly impressions: number; // J
+  /** Impressions that carry the Nova fee = impressions × the campaign's Nova %. */
+  readonly novaImpressions: number;
+  readonly nonNovaImpressions: number;
+  /** The campaign's Nova % (first row only; the sheet cell is editable). */
+  readonly novaShare: number | null;
   readonly impressionsNeeded: number | null; // K
   readonly impressionsTotal: number | null; // L
   readonly mediaCost: number; // M
@@ -111,13 +116,13 @@ export function daysLeft(end: number | null, today: number): number | null {
 }
 
 /**
- * Margin on clicks already delivered: (clicks × CPC − media − FS fee − Nova fee on impressions spent) ÷ (clicks × CPC).
+ * Margin on clicks already delivered: (clicks × CPC − media − FS fee − Nova fee on Nova impressions) ÷ (clicks × CPC).
  * Blank when there are no clicks yet.
  */
-export function ioMargin(clicks: number, mediaCost: number, impressions: number, config: Pick<TimeOutConfig, 'clientCpc' | 'fsRate' | 'novaCpm'>): number | null {
+export function ioMargin(clicks: number, mediaCost: number, novaImpressions: number, config: Pick<TimeOutConfig, 'clientCpc' | 'fsRate' | 'novaCpm'>): number | null {
   const revenue = clicks * config.clientCpc;
   if (revenue <= 0) return null;
-  return (revenue - mediaCost * (1 + config.fsRate) - (impressions / 1000) * config.novaCpm) / revenue;
+  return (revenue - mediaCost * (1 + config.fsRate) - (novaImpressions / 1000) * config.novaCpm) / revenue;
 }
 
 type Draft = Omit<TimeOutRow, 'netProfit' | 'margin' | 'projectedNetProfit' | 'projectedMargin' | 'ioMargin' | 'overallMargin'>;
@@ -163,7 +168,10 @@ export function calculateTimeOut(input: TimeOutInput, config: TimeOutConfig): Ti
       const J = G == null || H == null || H === 0 ? null : sheetRound(G / H, 0);
       const K = J == null ? null : I + J;
       // Money: the clicks still to come are costed once, on the latest IO; earlier IOs count what they have spent.
-      const N = isLatest ? (K == null ? null : (K / 1000) * config.novaCpm) : (I / 1000) * config.novaCpm;
+      // Nova fee on Nova impressions only (impressions × Nova %; Time Out defaults to 0%, Nov 2026).
+      const share = config.novaShare;
+      const novaImpr = I * share;
+      const N = isLatest ? (K == null ? null : ((K * share) / 1000) * config.novaCpm) : (novaImpr / 1000) * config.novaCpm;
 
       drafts.push({
         name: m.item.name,
@@ -180,6 +188,9 @@ export function calculateTimeOut(input: TimeOutInput, config: TimeOutConfig): Ti
         requiredClicks: G,
         ctr: H,
         impressions: I,
+        novaImpressions: novaImpr,
+        nonNovaImpressions: I - novaImpr,
+        novaShare: i === 0 ? share : null,
         impressionsNeeded: J,
         impressionsTotal: K,
         mediaCost: L,
@@ -203,7 +214,7 @@ export function calculateTimeOut(input: TimeOutInput, config: TimeOutConfig): Ti
     const overall = ioMargin(
       sumBlanks(drafts.map((r) => r.achievedClicks)),
       sumL,
-      sumBlanks(drafts.map((r) => r.impressions)),
+      sumBlanks(drafts.map((r) => r.novaImpressions)),
       config,
     );
     const rows: TimeOutRow[] = drafts.map((r) => {
@@ -217,7 +228,7 @@ export function calculateTimeOut(input: TimeOutInput, config: TimeOutConfig): Ti
         margin: P == null || O == null ? null : P / O,
         projectedNetProfit: V,
         projectedMargin: V == null || O == null ? null : V / O,
-        ioMargin: ioMargin(r.achievedClicks, r.mediaCost, r.impressions, config),
+        ioMargin: ioMargin(r.achievedClicks, r.mediaCost, r.novaImpressions, config),
         overallMargin: r.isHead ? overall : null,
       };
     });

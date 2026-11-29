@@ -4,7 +4,7 @@ import { ValidationError } from '@/shared/errors';
 import { UFURNISH_DEFAULTS, parseUfurnishConfig } from './config';
 import { groupUfurnishCampaigns, locateIo, parseBuyingType } from './names';
 import { NO_TRACKER_COMMENT, NO_VIEWS_COMMENT, calculateUfurnish, type UfurnishTarget } from './rules';
-import { UFURNISH_COL, UFURNISH_GROUP_KEY_COLUMN, UFURNISH_HEADERS, buildUfurnishSheetSpec } from './sheet';
+import { UFURNISH_COL, UFURNISH_GROUP_KEY_COLUMN, UFURNISH_HEADERS, UFURNISH_LETTER as L, buildUfurnishSheetSpec } from './sheet';
 import { ufurnishModule } from './index';
 
 // Made-up campaigns shaped like the real Ufurnish export and tracker; numbers worked out by hand.
@@ -67,6 +67,25 @@ describe('calculateUfurnish', () => {
   );
   const group = (key: string) => r.groups.find((g) => g.key === key);
 
+  it('charges Nova only on Nova impressions: 100% by default, less when Nova % is lowered', () => {
+    const part = calculateUfurnish(
+      {
+        today,
+        rows: [io('Harbour Sofa Q4 2026 IO 2', 50, 5000, 6), io('Harbour Sofa Q4 2026 IO', 200, 20000, 20)],
+        targets: new Map([['harbour sofa q4 2026', target({ target: 1000, budgetGbp: 230, budgetAud: 436.48 })]]),
+      },
+      parseUfurnishConfig({ novaShare: 0.25 }),
+    );
+    const [all] = group('harbour sofa q4 2026')?.rows ?? [];
+    const [main, second] = part.rows;
+    expect(all).toMatchObject({ novaShare: 1, novaImpressions: 20000, nonNovaImpressions: 0 });
+    expect(main).toMatchObject({ novaShare: 0.25, novaImpressions: 5000, nonNovaImpressions: 15000 });
+    expect(second?.novaShare).toBeNull();
+    expect(main?.novaFee).toBeCloseTo(4, 12); // 16 × 25%
+    expect(second?.novaFee).toBeCloseTo(16, 12); // 64 × 25%
+    for (const k of ['ioMargin', 'overallMargin', 'margin', 'projectedMargin'] as const) expect(main?.[k] ?? 0).toBeGreaterThan(all?.[k] ?? 0);
+  });
+
   it('CPC: one budget (from the tracker, A$), each IO its own Total, still needed on the last IO', () => {
     const [main, second] = group('harbour sofa q4 2026')?.rows ?? [];
     expect(main).toMatchObject({ type: 'CPC', totalTarget: 1000, targeted: 1100, achieved: 200, required: null, budgetGbp: 230, budgetAud: 436.48, isLatest: false });
@@ -118,20 +137,24 @@ describe('calculateUfurnish', () => {
     // Rows: 2 Harbour Sofa IO · 3 Harbour Sofa IO 2 · 4 Home Tour video · 5 Mystery Offer
 
     it('Health and days after the impressions, the four margins side by side, then costs, £/A$ and Comment last', () => {
-      expect(spec.headers.slice(12, 28)).toEqual([
+      expect(spec.headers.slice(9, 31)).toEqual([
+        'Impressions spent', 'Nova Impressions', 'Non-Nova Impressions', 'Nova %', 'Actual Average CTR', 'Impressions needed',
         'Required Total Impression', 'Campaign Health', 'Remaining Days', 'Margin %', 'Projected Margin %', 'IO Margin %', 'Overall Margin %',
         'Inventory cost (AUD)', 'FS Service fee (AUD)', 'Nova fee (AUD)', 'Budget (GBP)', 'Budget (AUD)', 'Net profit (AUD)',
         'Projected Media Cost (AUD)', 'Projected Net Profit (AUD)', 'Comment',
       ]);
       expect(spec.headers[7]).toBe('Required (without extra)');
       expect(spec.headers[UFURNISH_GROUP_KEY_COLUMN - 1]).toBe('Group Key');
-      expect(spec.hiddenColumns).toEqual([31]);
+      expect(spec.hiddenColumns).toEqual([UFURNISH_COL.groupKey + 1]);
       expect(spec.rows.every((row) => row.length === UFURNISH_HEADERS.length)).toBe(true);
     });
 
     it('notes: Required, the A$ budget, and what each margin shows', () => {
       const notes = spec.headerNotes ?? {};
-      expect(Object.keys(notes).map(Number).sort((a, b) => a - b)).toEqual([7, 15, 16, 17, 18, 23]);
+      const C = UFURNISH_COL;
+      expect(Object.keys(notes).map(Number).sort((a, b) => a - b)).toEqual([C.required, C.novaShare, C.margin, C.projMargin, C.ioMargin, C.overallMargin, C.budgetAud]);
+      expect(notes[C.novaShare]).toContain('Default 100%');
+      expect(notes[C.ioMargin]).toContain('− Nova impressions ÷ 1000 × A$0.80');
       expect(notes[UFURNISH_COL.ioMargin]).toContain('A$ per click = Budget (AUD) ÷ click target');
       expect(notes[UFURNISH_COL.projMargin]).toContain('Below 75% → Margin Issue tab');
       for (const k of ['margin', 'projMargin', 'ioMargin', 'overallMargin'] as const) expect(notes[UFURNISH_COL[k]]).toMatch(/^Shows: .*\nFormula: .*\nWhen to use: /s);
@@ -141,24 +164,29 @@ describe('calculateUfurnish', () => {
       expect(at(0, 'budgetGbp')).toBe(230);
       expect(at(0, 'budgetAud')).toBe(436.48);
       expect(at(1, 'budgetAud')).toBeNull();
-      expect(at(0, 'margin')).toBe('=IF(Y2="","",Y2/X2)');
-      expect(at(0, 'projMargin')).toBe('=IF(AA2="","",AA2/X2)');
-      expect(at(0, 'fs')).toBe('=T2*15%');
+      expect(at(0, 'margin')).toBe(`=IF(${L.netProfit}2="","",${L.netProfit}2/${L.budgetAud}2)`);
+      expect(at(0, 'projMargin')).toBe(`=IF(${L.projNet}2="","",${L.projNet}2/${L.budgetAud}2)`);
+      expect(at(0, 'fs')).toBe(`=${L.media}2*15%`);
     });
 
     it("the 2nd IO's own Total and Targeted; still needed on the last IO; Nova on the latest IO falls back to spend", () => {
       expect(at(1, 'total')).toBe('=IF($E$2="","",MAX($E$2-SUM($G$2:G2),0))');
       expect(at(1, 'targeted')).toBe('=IF(E3="","",ROUND(E3+(E3*10%),0))');
       expect(at(0, 'required')).toBeNull();
-      expect(at(1, 'required')).toBe('=IFERROR(IF(OR($B3="CPCV",$E$2=""),"",MAX($E$2-SUMIF($AE$2:$AE,$AE3,$G$2:$G),0)),"")');
-      expect(at(1, 'nova')).toBe('=(IF(M3="",J3,M3)/1000)*0.8');
-      expect(at(0, 'nova')).toBe('=(J2/1000)*0.8');
+      expect(at(1, 'required')).toBe(`=IFERROR(IF(OR($B3="CPCV",$E$2=""),"",MAX($E$2-SUMIF($${L.groupKey}$2:$${L.groupKey},$${L.groupKey}3,$G$2:$G),0)),"")`);
+      const share = `IF(ISNUMBER($${L.novaShare}$2),$${L.novaShare}$2,1)`;
+      expect(at(1, 'nova')).toBe(`=(IF(${L.imprTotal}3="",J3,${L.imprTotal}3)*${share}/1000)*0.8`);
+      expect(at(0, 'nova')).toBe(`=(${L.novaImpr}2/1000)*0.8`);
+      expect(at(0, 'novaShare')).toBe(1); // Nova % on the campaign's first row, 100% by default
+      expect(at(1, 'novaShare')).toBeNull();
+      expect(at(1, 'novaImpr')).toBe(`=J3*${share}`);
       expect(at(0, 'achieved')).toBe('=IF($B2="CPC",I2,"")');
     });
 
     it('revenue per click = Budget (AUD) ÷ click target; CPCV has no health', () => {
-      expect(String(at(1, 'ioMargin'))).toContain('I3*$X$2/$E$2');
-      expect(String(at(0, 'overallMargin'))).toContain('SUMIF($AE$2:$AE,$AE2,$I$2:$I)*$X$2/$E$2');
+      expect(String(at(1, 'ioMargin'))).toContain(`I3*$${L.budgetAud}$2/$E$2`);
+      expect(String(at(1, 'ioMargin'))).toContain(`-(${L.novaImpr}3/1000)*0.8`); // Nova fee on Nova impressions
+      expect(String(at(0, 'overallMargin'))).toContain(`SUMIF($${L.groupKey}$2:$${L.groupKey},$${L.groupKey}2,$I$2:$I)*$${L.budgetAud}$2/$E$2`);
       expect(at(2, 'health')).toBeNull();
       expect(at(2, 'comment')).toBe(NO_VIEWS_COMMENT);
     });

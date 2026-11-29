@@ -223,7 +223,7 @@ describe('every write fits inside the tabs', () => {
     const margins = [PINSTRIPE_COL.margin, PINSTRIPE_COL.projMargin, PINSTRIPE_COL.ioMargin, PINSTRIPE_COL.overallMargin];
     for (const sheetId of [0, 2001, 2002]) {
       const notes = requests.filter((r) => r.updateCells?.start.sheetId === sheetId && r.updateCells.start.rowIndex === 0 && r.updateCells.fields === 'userEnteredValue,note');
-      expect(notes.map((r) => r.updateCells.start.columnIndex).sort((a: number, b: number) => a - b)).toEqual([PINSTRIPE_COL.required, ...margins]);
+      expect(notes.map((r) => r.updateCells.start.columnIndex).sort((a: number, b: number) => a - b)).toEqual([PINSTRIPE_COL.required, PINSTRIPE_COL.novaShare, ...margins]);
     }
   });
   it('the checker catches the old 26-column mistake', () => {

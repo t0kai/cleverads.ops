@@ -4,7 +4,7 @@ import { ValidationError } from '@/shared/errors';
 import { BENZINGA_DEFAULTS, parseBenzingaConfig } from './config';
 import { groupBenzingaCampaigns, monthlyBase, parseBuyingType, resolveTrackerKey, splitBenzingaName } from './names';
 import { NO_TRACKER_COMMENT, NO_VIEWS_COMMENT, calculateBenzinga, mergeTargets, type BenzingaTarget } from './rules';
-import { BENZINGA_COL, BENZINGA_GROUP_KEY_COLUMN, BENZINGA_HEADERS, buildBenzingaSheetSpec } from './sheet';
+import { BENZINGA_COL, BENZINGA_GROUP_KEY_COLUMN, BENZINGA_HEADERS, BENZINGA_LETTER as L, buildBenzingaSheetSpec } from './sheet';
 import { benzingaModule } from './index';
 
 // Made-up campaigns shaped like the real Benzinga export and tracker; numbers worked out by hand.
@@ -98,6 +98,18 @@ describe('calculateBenzinga', () => {
   );
   const group = (key: string) => r.groups.find((g) => g.key === key);
 
+  it('charges Nova only on Nova impressions: 100% by default, less when Nova % is lowered', () => {
+    const half = calculateBenzinga(
+      { today, rows: [io('Harbour Loans IO', 150, 10000, 12)], targets: new Map([['harbour loans', target({ target: 1000, budgetUsd: 350, fx: 1.5 })]]) },
+      parseBenzingaConfig({ novaShare: 0.5 }),
+    ).rows[0];
+    const all = group('harbour loans')?.rows[0];
+    expect(all).toMatchObject({ novaShare: 1, novaImpressions: 10000, nonNovaImpressions: 0 });
+    expect(half).toMatchObject({ novaShare: 0.5, novaImpressions: 5000, nonNovaImpressions: 5000 });
+    expect(half?.novaFee).toBeCloseTo(53.3336 / 2, 9); // latest IO: impressions still to come × 50%
+    for (const k of ['ioMargin', 'overallMargin', 'margin', 'projectedMargin'] as const) expect(half?.[k] ?? 0).toBeGreaterThan(all?.[k] ?? 0);
+  });
+
   it('CPC: US$ budget × the tracker rate, still needed = Total − clicks', () => {
     const row = group('harbour loans')?.rows[0];
     expect(row).toMatchObject({ type: 'CPC', totalTarget: 1000, targeted: 1100, achieved: 150, required: 850, impressionsNeeded: 56667, impressionsTotal: 66667, budgetUsd: 350, fx: 1.5, budgetAud: 525 });
@@ -180,20 +192,24 @@ describe('calculateBenzinga', () => {
 
     it('Health and days after the impressions, the four margins side by side, then costs, US$/A$ and Comment last', () => {
       expect(spec.headers).toBe(BENZINGA_HEADERS);
-      expect(spec.headers.slice(12, 30)).toEqual([
+      expect(spec.headers.slice(9, 33)).toEqual([
+        'Impressions spent', 'Nova Impressions', 'Non-Nova Impressions', 'Nova %', 'Actual Average CTR', 'Impressions needed',
         'Required Total Impression', 'Campaign Health', 'Remaining Days', 'Margin %', 'Projected Margin %', 'IO Margin %', 'Overall Margin %',
         'Inventory cost (AUD)', 'DV360/FS platform fee (AUD)', 'Nova fee (AUD)', 'Budget (USD)', 'USD → AUD rate', 'Budget (AUD)',
         'Net profit (AUD)', 'Net profit (USD)', 'Projected Media Cost (AUD)', 'Projected Net Profit (AUD)', 'Comment',
       ]);
       expect(spec.headers[7]).toBe('Required (without extra)');
       expect(spec.headers[BENZINGA_GROUP_KEY_COLUMN - 1]).toBe('Group Key');
-      expect(spec.hiddenColumns).toEqual([33]);
+      expect(spec.hiddenColumns).toEqual([BENZINGA_COL.groupKey + 1]);
       expect(spec.rows.every((row) => row.length === BENZINGA_HEADERS.length)).toBe(true);
     });
 
     it('notes: Required, the fee, the rate, and what each margin shows', () => {
       const notes = spec.headerNotes ?? {};
-      expect(Object.keys(notes).map(Number).sort((a, b) => a - b)).toEqual([7, 15, 16, 17, 18, 20, 23]);
+      const C = BENZINGA_COL;
+      expect(Object.keys(notes).map(Number).sort((a, b) => a - b)).toEqual([C.required, C.novaShare, C.margin, C.projMargin, C.ioMargin, C.overallMargin, C.fs, C.fx]);
+      expect(notes[C.novaShare]).toContain('Default 100%');
+      expect(notes[C.ioMargin]).toContain('− Nova impressions ÷ 1000 × A$0.80');
       expect(notes[BENZINGA_COL.ioMargin]).toContain('clicks × US$0.35 × USD → AUD rate');
       expect(notes[BENZINGA_COL.projMargin]).toContain('projected media × 1.0409');
       for (const k of ['margin', 'projMargin', 'ioMargin', 'overallMargin'] as const) expect(notes[BENZINGA_COL[k]]).toMatch(/^Shows: .*\nFormula: .*\nWhen to use: /s);
@@ -202,28 +218,33 @@ describe('calculateBenzinga', () => {
     it('CPC budget is a formula; CPM budget the tracker number; A$ = US$ × rate', () => {
       expect(at(0, 'budgetUsd')).toBe('=IF(E2="","",E2*0.35)');
       expect(at(0, 'fx')).toBe(1.5);
-      expect(at(0, 'budgetAud')).toBe('=IF(OR(W2="",X2=""),"",W2*X2)');
+      expect(at(0, 'budgetAud')).toBe(`=IF(OR(${L.budgetUsd}2="",${L.fx}2=""),"",${L.budgetUsd}2*${L.fx}2)`);
       expect(at(1, 'budgetUsd')).toBe(5000);
       expect(at(1, 'fx')).toBeCloseTo(1.44, 12);
       expect(at(2, 'budgetUsd')).toBeNull();
-      expect(at(0, 'netUsd')).toBe('=IF(OR(Z2="",X2="",X2=0),"",Z2/X2)');
-      expect(at(0, 'margin')).toBe('=IF(Z2="","",Z2/Y2)');
-      expect(at(0, 'projMargin')).toBe('=IF(AC2="","",AC2/Y2)');
+      expect(at(0, 'netUsd')).toBe(`=IF(OR(${L.netAud}2="",${L.fx}2="",${L.fx}2=0),"",${L.netAud}2/${L.fx}2)`);
+      expect(at(0, 'margin')).toBe(`=IF(${L.netAud}2="","",${L.netAud}2/${L.budgetAud}2)`);
+      expect(at(0, 'projMargin')).toBe(`=IF(${L.projNet}2="","",${L.projNet}2/${L.budgetAud}2)`);
     });
 
     it("still needed: Total − every IO, on the last IO only; #2's own Total; Nova on the latest IO falls back to spend", () => {
       expect(at(1, 'required')).toBeNull();
-      expect(at(2, 'required')).toBe('=IFERROR(IF(OR($B4="CPCV",$E$3=""),"",MAX($E$3-SUMIF($AG$2:$AG,$AG4,$G$2:$G),0)),"")');
+      expect(at(2, 'required')).toBe(`=IFERROR(IF(OR($B4="CPCV",$E$3=""),"",MAX($E$3-SUMIF($${L.groupKey}$2:$${L.groupKey},$${L.groupKey}4,$G$2:$G),0)),"")`);
       expect(at(2, 'total')).toBe('=IF($E$3="","",MAX($E$3-SUM($G$3:G3),0))');
       expect(at(2, 'targeted')).toBe('=IF(E4="","",ROUND(E4+(E4*10%),0))');
-      expect(at(2, 'nova')).toBe('=(IF(M4="",J4,M4)/1000)*0.8');
-      expect(at(1, 'nova')).toBe('=(J3/1000)*0.8');
+      const share = (h: number) => `IF(ISNUMBER($${L.novaShare}$${h}),$${L.novaShare}$${h},1)`;
+      expect(at(2, 'nova')).toBe(`=(IF(${L.imprTotal}4="",J4,${L.imprTotal}4)*${share(3)}/1000)*0.8`);
+      expect(at(1, 'nova')).toBe(`=(${L.novaImpr}3/1000)*0.8`);
+      expect(at(1, 'novaShare')).toBe(1); // Nova % on the campaign's first row, 100% by default
+      expect(at(2, 'novaShare')).toBeNull();
+      expect(at(2, 'novaImpr')).toBe(`=J4*${share(3)}`);
       expect(at(1, 'achieved')).toBe('=IF($B3="CPM",J3,IF($B3="CPC",I3,""))');
     });
 
     it('revenue: CPC in US$ × rate, CPM at the A$ rate per impression', () => {
-      expect(String(at(0, 'ioMargin'))).toContain('I2*0.35*$X$2');
-      expect(String(at(2, 'ioMargin'))).toContain('J4*$Y$3/$E$3');
+      expect(String(at(0, 'ioMargin'))).toContain(`I2*0.35*$${L.fx}$2`);
+      expect(String(at(2, 'ioMargin'))).toContain(`J4*$${L.budgetAud}$3/$E$3`);
+      expect(String(at(0, 'ioMargin'))).toContain(`-(${L.novaImpr}2/1000)*0.8`); // Nova fee on Nova impressions
       expect(at(3, 'health')).toBeNull(); // CPCV: no health
       expect(at(3, 'comment')).toBe(NO_VIEWS_COMMENT);
     });

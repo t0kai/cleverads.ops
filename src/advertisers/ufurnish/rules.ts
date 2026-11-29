@@ -49,6 +49,11 @@ export interface UfurnishRow {
   readonly required: number | null;
   readonly clicks: number;
   readonly impressions: number;
+  /** Impressions that carry the Nova fee = impressions × the campaign's Nova %. */
+  readonly novaImpressions: number;
+  readonly nonNovaImpressions: number;
+  /** The campaign's Nova % (first row only; the sheet cell is editable). */
+  readonly novaShare: number | null;
   readonly ctr: number | null;
   readonly impressionsNeeded: number | null;
   readonly impressionsTotal: number | null;
@@ -122,10 +127,10 @@ export function daysLeft(end: number | null, today: number): number | null {
   return Math.max(0, sheetRoundUp(end - today, 0));
 }
 
-/** (revenue − media − FS fee − Nova fee on impressions spent) ÷ revenue, all A$. Blank without revenue. */
-export function deliveredMargin(revenueAud: number | null, mediaCost: number, impressions: number, config: Pick<UfurnishConfig, 'fsRate' | 'novaCpm'>): number | null {
+/** (revenue − media − FS fee − Nova fee on Nova impressions) ÷ revenue, all A$. Blank without revenue. */
+export function deliveredMargin(revenueAud: number | null, mediaCost: number, novaImpressions: number, config: Pick<UfurnishConfig, 'fsRate' | 'novaCpm'>): number | null {
   if (revenueAud == null || revenueAud <= 0) return null;
-  return (revenueAud - mediaCost * (1 + config.fsRate) - (impressions / 1000) * config.novaCpm) / revenueAud;
+  return (revenueAud - mediaCost * (1 + config.fsRate) - (novaImpressions / 1000) * config.novaCpm) / revenueAud;
 }
 
 type Draft = Omit<UfurnishRow, 'netProfit' | 'margin' | 'projectedNetProfit' | 'projectedMargin' | 'ioMargin' | 'overallMargin'>;
@@ -175,6 +180,9 @@ export function calculateUfurnish(input: UfurnishInput, config: UfurnishConfig):
       const ctr = impressions === 0 ? null : clicks / impressions;
       const needed = required == null || ctr == null || ctr === 0 ? null : sheetRound(required / ctr, 0);
       const imprTotal = needed == null ? null : impressions + needed;
+      // Nova fee on Nova impressions only (impressions × Nova %; default 100%, Nov 2026).
+      const share = config.novaShare;
+      const novaImpr = impressions * share;
       let comment = '';
       if (isHead && !t) comment = NO_TRACKER_COMMENT;
       else if (isHead && type === 'CPCV') comment = NO_VIEWS_COMMENT;
@@ -193,6 +201,9 @@ export function calculateUfurnish(input: UfurnishInput, config: UfurnishConfig):
         required,
         clicks,
         impressions,
+        novaImpressions: novaImpr,
+        nonNovaImpressions: impressions - novaImpr,
+        novaShare: isHead ? share : null,
         ctr,
         impressionsNeeded: needed,
         impressionsTotal: imprTotal,
@@ -200,7 +211,7 @@ export function calculateUfurnish(input: UfurnishInput, config: UfurnishConfig):
         fsFee: media * config.fsRate,
         // The latest IO is costed on the impressions it still needs; earlier IOs (and a latest IO with nothing
         // to work out) on what they have spent.
-        novaFee: ((isLatest && imprTotal != null ? imprTotal : impressions) / 1000) * config.novaCpm,
+        novaFee: (((isLatest && imprTotal != null ? imprTotal : impressions) * share) / 1000) * config.novaCpm,
         budgetGbp: isHead ? (t?.budgetGbp ?? null) : null,
         budgetAud: isHead ? budgetAud : null,
         health: campaignHealth(start, end, groupTotal, groupAchieved, today, config),
@@ -222,7 +233,7 @@ export function calculateUfurnish(input: UfurnishInput, config: UfurnishConfig):
     // Revenue in A$ per click: Budget (AUD) ÷ click target. CPCV: no views, so no revenue to count.
     const perClick = type === 'CPC' && S != null && head.totalTarget ? S / head.totalTarget : null;
     const revenueOf = (clicks: number) => (perClick == null ? null : clicks * perClick);
-    const overall = deliveredMargin(revenueOf(sumBlanks(partial.map((r) => r.clicks))), sumMedia, sumBlanks(partial.map((r) => r.impressions)), config);
+    const overall = deliveredMargin(revenueOf(sumBlanks(partial.map((r) => r.clicks))), sumMedia, sumBlanks(partial.map((r) => r.novaImpressions)), config);
 
     const rows: UfurnishRow[] = partial.map((r) => {
       const net = r.isHead && hasBudget ? S - sumMedia - sumFs - sumNova : null;
@@ -233,7 +244,7 @@ export function calculateUfurnish(input: UfurnishInput, config: UfurnishConfig):
         margin: net == null || S == null ? null : net / S,
         projectedNetProfit: projNet,
         projectedMargin: projNet == null || S == null ? null : projNet / S,
-        ioMargin: deliveredMargin(revenueOf(r.clicks), r.mediaCost, r.impressions, config),
+        ioMargin: deliveredMargin(revenueOf(r.clicks), r.mediaCost, r.novaImpressions, config),
         overallMargin: r.isHead ? overall : null,
       };
     });

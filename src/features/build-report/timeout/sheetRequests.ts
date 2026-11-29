@@ -89,6 +89,7 @@ function numberFormats(sheetId: number, rowCount: number): object[] {
     fmt(C.total, C.required + 1, 'NUMBER', '#,##0'),
     fmt(C.ctr, C.ctr + 1, 'PERCENT', '0.00%'),
     fmt(C.impressions, C.imprTotal + 1, 'NUMBER', '#,##0'),
+    fmt(C.novaShare, C.novaShare + 1, 'PERCENT', '0%'),
     fmt(C.margin, C.overallMargin + 1, 'PERCENT', '0.00%'), // the four margins, side by side
     fmt(C.media, C.netProfit + 1, 'NUMBER', '#,##0.00'),
     fmt(C.projMedia, C.projNet + 1, 'NUMBER', '#,##0.00'),
@@ -114,6 +115,7 @@ export function conditionalRules(sheetId: number, c: TimeOutConfig): object[] {
     custom(`=AND(ISNUMBER($${L.days}2),$${L.days}2>0,$${L.days}2<=${c.daysOrange})`, col('days'), bg('#FCE5CD')),
     red('ioMargin'),
     red('overallMargin'),
+    custom(`=ISNUMBER($${L.novaShare}2)`, col('novaShare'), bg('#FFF2CC')), // the editable Nova % cell
   ];
   return rules.map((rule, index) => ({ addConditionalFormatRule: { rule, index } }));
 }
@@ -145,11 +147,12 @@ export function settingsRows(c: TimeOutConfig, trackerTab: string): string[][] {
     ['Client CPM', `A$${c.clientCpm.toFixed(2)} per 1,000 impressions (for CPM campaigns, once the campaign type choice is added)`],
     ['Click buffer', pct(c.clickBuffer)],
     ['FS service fee', `${pct(c.fsRate)} of media cost`],
-    ['Nova fee', `A$${c.novaCpm.toFixed(2)} per 1,000 impressions`],
+    ['Nova fee', `A$${c.novaCpm.toFixed(2)} per 1,000 Nova impressions`],
+    ['Nova %', `${pct(c.novaShare)} by default (non-Nova creatives). Change it on a campaign's first row; the Nova fee and margins follow`],
     ['Minimum margin', pct(c.minMargin)],
     ['Urgent window', `${c.urgentDays} days`],
     ['Healthy CTR', `${pct(c.ctrLow)}–${pct(c.ctrHigh)}`],
-    ['IO Margin %', 'Each IO on the clicks it has delivered: (clicks × CPC − media − FS fee − Nova fee) ÷ (clicks × CPC)'],
+    ['IO Margin %', 'Each IO on the clicks it has delivered: (clicks × CPC − media − FS fee − Nova fee on Nova impressions) ÷ (clicks × CPC)'],
     ['Overall Margin %', 'The same for all IOs of a campaign together (first row of the campaign)'],
     ['Campaign Tracker tab', trackerTab],
   ];

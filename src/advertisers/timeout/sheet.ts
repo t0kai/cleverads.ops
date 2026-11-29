@@ -21,6 +21,9 @@ export const TIMEOUT_COLUMNS = [
   ['required', 'Required Clicks (without extra)'],
   ['ctr', 'Actual Average CTR'],
   ['impressions', 'Impressions spent'],
+  ['novaImpr', 'Nova Impressions'],
+  ['nonNovaImpr', 'Non-Nova Impressions'],
+  ['novaShare', 'Nova %'],
   ['imprNeeded', 'Impression needed for required clicks'],
   ['imprTotal', 'Required Total Impression'],
   ['health', 'Campaign Health'],
@@ -66,9 +69,14 @@ export const requiredNote = (c: Pick<TimeOutConfig, 'clickBuffer'>) =>
   `Clicks still needed = Total Clicks − every IO's Achieved Clicks (main + 2nd + 3rd). Does not include the ${pct(c.clickBuffer)} extra in Targeted Clicks. Shown on the campaign's last IO.`;
 
 /** Hover notes on the four margin headers: what each shows, its formula, and when to look at it. */
-export function marginNotes(c: Pick<TimeOutConfig, 'clientCpc' | 'fsRate' | 'novaCpm' | 'minMargin'>): Record<number, string> {
+/** Hover note on the Nova % header. */
+export const novaShareNote = (c: Pick<TimeOutConfig, 'novaCpm' | 'novaShare'>) =>
+  `Share of impressions that carry the Nova fee (Nova creatives). Default ${shortPct(c.novaShare)}: Time Out runs non-Nova creatives. If a campaign uses Nova creatives, change it on the campaign's first row: Nova Impressions, the Nova fee (A$${c.novaCpm.toFixed(2)} per 1,000 Nova impressions), profit and all four margins recalculate, including for the impressions still to come. Blank counts as ${shortPct(c.novaShare)}.`;
+
+export function marginNotes(c: Pick<TimeOutConfig, 'clientCpc' | 'fsRate' | 'novaCpm' | 'novaShare' | 'minMargin'>): Record<number, string> {
   const fsUp = (1 + c.fsRate).toFixed(2);
   return {
+    [TIMEOUT_COL.novaShare]: novaShareNote(c),
     [TIMEOUT_COL.margin]:
       'Shows: how much of the full Budget is left after the media spent so far, the FS fee and the Nova fee.\n' +
       'Formula: (Budget − media spent − FS fee − Nova fee) ÷ Budget\n' +
@@ -79,7 +87,7 @@ export function marginNotes(c: Pick<TimeOutConfig, 'clientCpc' | 'fsRate' | 'nov
       `When to use: the main number for decisions. Below ${shortPct(c.minMargin)} → Margin Issue tab.`,
     [TIMEOUT_COL.ioMargin]:
       "Shows: this IO's own margin on what it has delivered so far.\n" +
-      `Formula: (clicks × A$${c.clientCpc.toFixed(2)} − media × ${fsUp} − impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ (clicks × A$${c.clientCpc.toFixed(2)})\n` +
+      `Formula: (clicks × A$${c.clientCpc.toFixed(2)} − media × ${fsUp} − Nova impressions ÷ 1000 × A$${c.novaCpm.toFixed(2)}) ÷ (clicks × A$${c.clientCpc.toFixed(2)})\n` +
       'When to use: to find which IO is losing money, then pause it or move budget.',
     [TIMEOUT_COL.overallMargin]:
       "Shows: the same as IO Margin %, for all the campaign's IOs together (on its first row).\n" +
@@ -117,12 +125,14 @@ function rowCells(r: TimeOutRow, x: number, h: number, c: TimeOutConfig): SheetC
   const budget = at('budget');
   const noBudget = `OR(${budget}="",${budget}=0)`;
   const fsUp = `(1+${c.fsRate})`;
-  const margin = (clicks: string, media: string, impressions: string) =>
-    `=IFERROR((${clicks}*${c.clientCpc}-${media}*${fsUp}-(${impressions}/1000)*${c.novaCpm})/(${clicks}*${c.clientCpc}),"")`;
+  const margin = (clicks: string, media: string, novaImpr: string) =>
+    `=IFERROR((${clicks}*${c.clientCpc}-${media}*${fsUp}-(${novaImpr}/1000)*${c.novaCpm})/(${clicks}*${c.clientCpc}),"")`;
   // Still needed and Health count from the campaign's Total Clicks (main IO, no buffer), minus every IO's clicks.
   const tgt = `$${L.total}$${h}`;
   const ach = sumIf('achieved');
   const total = at('total');
+  // The campaign's Nova % (first row, editable). Blank or text counts as the default.
+  const share = `IF(ISNUMBER($${L.novaShare}$${h}),$${L.novaShare}$${h},${c.novaShare})`;
 
   const v: Record<TimeOutColumn, string | number | null> = {
     name: r.name,
@@ -136,20 +146,23 @@ function rowCells(r: TimeOutRow, x: number, h: number, c: TimeOutConfig): SheetC
     required: r.isLatest ? iferror(`=IF(${tgt}="","",MAX(${tgt}-${ach},0))`) : null, // still needed, on the last IO only
     ctr: wrap(`=IF(OR(${at('achieved')}="",${at('impressions')}="",${at('impressions')}=0),"",${at('achieved')}/${at('impressions')})`),
     impressions: r.impressions,
+    novaImpr: `=IF(${at('impressions')}="","",${at('impressions')}*${share})`,
+    nonNovaImpr: `=IF(${at('impressions')}="","",${at('impressions')}-${at('novaImpr')})`,
+    novaShare: r.isHead ? r.novaShare : null,
     imprNeeded: r.isLatest ? wrap(`=IF(OR(${at('required')}="",${at('ctr')}="",${at('ctr')}=0),"",ROUND(${at('required')}/${at('ctr')},0))`) : null,
     imprTotal: r.isLatest ? wrap(`=IF(OR(${at('impressions')}="",${at('imprNeeded')}=""),"",${at('impressions')}+${at('imprNeeded')})`) : null,
     health: iferror(healthFormula(x, tgt, ach, c)),
     days: wrap(`=MAX(0,ROUNDUP(${at('end')}-TODAY(),0))`),
     margin: r.isHead ? `=IF(${at('netProfit')}="","",${at('netProfit')}/${budget})` : null,
     projMargin: r.isHead ? `=IF(${at('projNet')}="","",${at('projNet')}/${budget})` : null,
-    ioMargin: margin(at('achieved'), at('media'), at('impressions')), // this IO
-    overallMargin: r.isHead ? margin(sumIf('achieved'), sumIf('media'), sumIf('impressions')) : null, // all IOs of the campaign
+    ioMargin: margin(at('achieved'), at('media'), at('novaImpr')), // this IO
+    overallMargin: r.isHead ? margin(sumIf('achieved'), sumIf('media'), sumIf('novaImpr')) : null, // all IOs of the campaign
     media: r.mediaCost,
     fs: wrap(`=IF(${at('media')}="","",${at('media')}*${pct(c.fsRate)})`),
-    // The latest IO is costed on the impressions it still needs; earlier IOs on what they have spent.
+    // Nova, on Nova impressions only: the latest IO on the impressions it still needs × Nova %; earlier IOs on their Nova impressions.
     nova: r.isLatest
-      ? wrap(`=IF(${at('imprTotal')}="","",(${at('imprTotal')}/1000)*${c.novaCpm})`)
-      : `=IF(${at('impressions')}="","",(${at('impressions')}/1000)*${c.novaCpm})`,
+      ? wrap(`=IF(${at('imprTotal')}="","",(${at('imprTotal')}*${share}/1000)*${c.novaCpm})`)
+      : `=IF(${at('novaImpr')}="","",(${at('novaImpr')}/1000)*${c.novaCpm})`,
     budget: r.isChild ? null : `=IF(${total}="","",${total}*${c.clientCpc})`,
     netProfit: r.isHead ? `=IF(${noBudget},"",${budget}-${sumIf('media')}-${sumIf('fs')}-${sumIf('nova')})` : null,
     projMedia: r.isLatest
@@ -177,6 +190,9 @@ export function timeOutRowValues(r: TimeOutRow): (number | string | null)[] {
     required: r.requiredClicks,
     ctr: r.ctr,
     impressions: r.impressions,
+    novaImpr: r.novaImpressions,
+    nonNovaImpr: r.nonNovaImpressions,
+    novaShare: r.novaShare,
     imprNeeded: r.impressionsNeeded,
     imprTotal: r.impressionsTotal,
     health: r.health || null,

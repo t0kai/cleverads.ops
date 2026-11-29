@@ -58,14 +58,15 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
     const c = PINSTRIPE_DEFAULTS;
     return {
       label: 'pinstripe',
-      version: 'rules v3',
+      version: 'rules v4',
       rates: [
         { label: 'Client CPC', value: money(c.clientCpc) },
         { label: 'Impression campaigns', value: `target ≥ ${c.impressionTargetFrom.toLocaleString('en-AU')}` },
         { label: 'Impression budget', value: 'from the tracker' },
         { label: 'Target buffer', value: pct(c.targetBuffer) },
         { label: 'FS service fee', value: pct(c.fsRate) },
-        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM` },
+        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM, on Nova impressions only` },
+        { label: 'Nova %', value: `${pct(c.novaShare)} by default (Nova creatives; editable per campaign in the sheet)` },
         { label: 'Minimum margin', value: pct(c.minMargin) },
         { label: 'Urgent window', value: `${c.urgentDays} days` },
         { label: 'CTR range', value: `${pct(c.ctrLow)}–${pct(c.ctrHigh)}` },
@@ -84,14 +85,15 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
     const c = TIMEOUT_DEFAULTS;
     return {
       label: 'timeout',
-      version: 'rules v3',
+      version: 'rules v4',
       rates: [
         { label: 'Campaign type', value: 'CPC' },
         { label: 'Client CPC', value: money(c.clientCpc) },
         { label: 'Client CPM', value: money(c.clientCpm) },
         { label: 'Click buffer', value: pct(c.clickBuffer) },
         { label: 'FS service fee', value: pct(c.fsRate) },
-        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM` },
+        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM, on Nova impressions only` },
+        { label: 'Nova %', value: `${pct(c.novaShare)} by default (non-Nova creatives; editable per campaign in the sheet)` },
         { label: 'Minimum margin', value: pct(c.minMargin) },
         { label: 'Urgent window', value: `${c.urgentDays} days` },
         { label: 'CTR range', value: `${pct(c.ctrLow)}–${pct(c.ctrHigh)}` },
@@ -117,7 +119,7 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
     const c = BENZINGA_DEFAULTS;
     return {
       label: 'benzinga',
-      version: 'rules v2',
+      version: 'rules v3',
       rates: [
         { label: 'Billing currency', value: 'US$ (costs in A$)' },
         { label: 'Client CPC', value: `US$${c.clientCpcUsd.toFixed(2)}` },
@@ -125,7 +127,8 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
         { label: 'USD → AUD', value: "each campaign's tracker rate" },
         { label: 'Target buffer', value: pct(c.targetBuffer) },
         { label: 'DV360/FS fee', value: `${+(c.fsRate * 100).toFixed(2)}%` },
-        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM` },
+        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM, on Nova impressions only` },
+        { label: 'Nova %', value: `${pct(c.novaShare)} by default (Nova creatives; editable per campaign in the sheet)` },
         { label: 'Minimum margin', value: pct(c.minMargin) },
         { label: 'Urgent window', value: `${c.urgentDays} days` },
         { label: 'CTR range', value: `${pct(c.ctrLow)}–${pct(c.ctrHigh)}` },
@@ -149,7 +152,7 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
     const c = UFURNISH_DEFAULTS;
     return {
       label: 'ufurnish',
-      version: 'rules v1',
+      version: 'rules v2',
       rates: [
         { label: 'Billing currency', value: '£ (costs in A$)' },
         { label: 'Client CPC', value: `£${c.clientCpcGbp.toFixed(2)}` },
@@ -157,7 +160,8 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
         { label: 'A$ budget', value: 'from the tracker' },
         { label: 'Target buffer', value: pct(c.targetBuffer) },
         { label: 'FS service fee', value: pct(c.fsRate) },
-        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM` },
+        { label: 'Nova fee', value: `${money(c.novaCpm)} CPM, on Nova impressions only` },
+        { label: 'Nova %', value: `${pct(c.novaShare)} by default (Nova creatives; editable per campaign in the sheet)` },
         { label: 'Minimum margin', value: pct(c.minMargin) },
         { label: 'Urgent window', value: `${c.urgentDays} days` },
         { label: 'CTR range', value: `${pct(c.ctrLow)}–${pct(c.ctrHigh)}` },
@@ -171,7 +175,8 @@ const loaders: Record<string, () => Promise<ReportRunner>> = {
         orphanFollowOns: [],
       }),
     };
-  },  businessinsider: async () => {
+  },
+  businessinsider: async () => {
     const [{ BUSINESS_INSIDER_DEFAULTS }, { groupBusinessInsiderCampaigns }, { buildBusinessInsiderReport }] = await Promise.all([
       import('@/advertisers/businessinsider/config'),
       import('@/advertisers/businessinsider/names'),

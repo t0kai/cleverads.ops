@@ -150,7 +150,7 @@ describe('every write fits inside the tabs', () => {
     const margins = (['Margin %', 'Projected Margin %', 'IO Margin %', 'Overall Margin %'] as const).map((h) => TIMEOUT_HEADERS.indexOf(h));
     for (const sheetId of [0, 3001, 3002]) {
       const notes = requests.filter((r) => r.updateCells?.start.sheetId === sheetId && r.updateCells.start.rowIndex === 0 && r.updateCells.fields === 'userEnteredValue,note');
-      expect(notes.map((r) => r.updateCells.start.columnIndex).sort((a: number, b: number) => a - b)).toEqual([7, ...margins]);
+      expect(notes.map((r) => r.updateCells.start.columnIndex).sort((a: number, b: number) => a - b)).toEqual([7, TIMEOUT_HEADERS.indexOf('Nova %'), ...margins]);
       for (const r of notes.filter((n) => margins.includes(n.updateCells.start.columnIndex))) expect(r.updateCells.rows[0].values[0].note).toMatch(/^Shows: .*\nFormula: .*\nWhen to use: /s);
     }
   });

@@ -207,7 +207,7 @@ describe('every write fits inside the tabs', () => {
   });
   it('labels Required "(without extra)", the A$ budget and the four margins with hover notes on every tab', () => {
     const notes = requests.filter((r) => r.updateCells?.start.rowIndex === 0 && r.updateCells.fields === 'userEnteredValue,note');
-    const cols = ['required', 'margin', 'projMargin', 'ioMargin', 'overallMargin', 'budgetAud'] as const;
+    const cols = ['required', 'novaShare', 'margin', 'projMargin', 'ioMargin', 'overallMargin', 'budgetAud'] as const;
     for (const sheetId of [0, 5001, 5002]) {
       const here = notes.filter((r) => r.updateCells.start.sheetId === sheetId).map((r) => r.updateCells.start.columnIndex);
       expect(here.sort((a: number, b: number) => a - b)).toEqual(cols.map((k) => UFURNISH_COL[k]).sort((a, b) => a - b));
