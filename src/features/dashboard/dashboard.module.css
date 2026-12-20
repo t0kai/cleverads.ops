@@ -9,7 +9,8 @@
 }
 .root h1, .root h2, .root h3 { margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
 .root p { margin: 0; text-wrap: pretty; }
-.root button, .root input, .root select { font: inherit; color: inherit; }
+/* Zero specificity, so every component class below wins (size, weight, colour). */
+:where(.root) :where(button, input, select) { font: inherit; color: inherit; }
 .root select { height: 38px; border: 1px solid var(--input-line); border-radius: 9px; padding: 0 10px; background: #fff; font-size: 14px; color: var(--ink); min-width: 150px; }
 .mono { font-family: var(--font-mono); }
 
@@ -18,12 +19,13 @@
 .cardHead { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .cardHead h2 { font-size: 17px; font-weight: 600; }
 .cardHead p { font-size: 13px; color: var(--muted); margin-top: 2px; }
-.btn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--input-line); background: #fff; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
-.btn:hover:not(:disabled) { background: #f5f7ff; border-color: #9aa8e0; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--input-line); background: #fff; color: var(--ink); font-family: var(--font-sans); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap; transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease, filter 0.15s ease; }
+.btn:hover:not(:disabled) { background: #f5f7ff; border-color: #9aa8e0; transform: translateY(-1px); }
+.btn:active:not(:disabled) { transform: translateY(0) scale(0.97); }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.btn svg { width: 15px; height: 15px; }
-.btnPrimary { background: var(--btn-gradient); color: #fff; border-color: transparent; font-weight: 600; box-shadow: var(--shadow-btn); }
-.btnPrimary:hover:not(:disabled) { background: var(--btn-gradient); filter: brightness(1.06); }
+.btn svg { width: 15px; height: 15px; flex: none; }
+.btnPrimary { background: var(--btn-gradient); color: #fff; border-color: transparent; box-shadow: var(--shadow-btn); }
+.btnPrimary:hover:not(:disabled) { background: var(--btn-gradient); border-color: transparent; filter: brightness(1.06); box-shadow: 0 10px 22px rgba(36, 71, 214, 0.38); }
 .seg { display: inline-flex; padding: 3px; border-radius: 10px; background: #eef1f8; border: 1px solid var(--line); flex-wrap: wrap; }
 .seg button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--ink-2); cursor: pointer; }
 .seg button.on { background: #fff; color: var(--brand-strong); font-weight: 600; box-shadow: 0 1px 3px rgba(16, 24, 40, 0.12); }
@@ -60,7 +62,7 @@
 .head > div:first-child { flex: 1 1 320px; min-width: 0; }
 .lead { color: var(--muted); font-size: 14px; margin-top: 4px; }
 .headActions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.sync { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ok-ink); background: var(--ok-bg); border: 1px solid #bfe3cc; border-radius: 999px; padding: 6px 12px; }
+.sync { display: inline-flex; align-items: center; gap: 8px; height: 36px; font-size: 12.5px; font-weight: 600; color: var(--ok-ink); background: var(--ok-bg); border: 1px solid #bfe3cc; border-radius: 999px; padding: 0 14px; white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: 999px; background: #22a35f; box-shadow: 0 0 0 3px rgba(34, 163, 95, 0.2); }
 .jump { display: flex; gap: 6px; flex-wrap: wrap; }
 .jump a { font-size: 13px; font-weight: 500; color: var(--ink-2); text-decoration: none; padding: 6px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--line); }
@@ -68,14 +70,14 @@
 
 /* ---- what's in the sheet ---- */
 .sheetBar { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; justify-content: space-between; font-size: 13px; color: var(--ink-2); background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; box-shadow: var(--shadow-card); }
-.sheetBar b { font-family: var(--font-mono); font-weight: 600; color: var(--ink); }
+.sheetBar b { font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
 .sheetFacts { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .covTable { width: 100%; border-collapse: collapse; font-size: 13px; }
 .covTable th { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); background: #fafbfe; white-space: nowrap; }
 .covTable td { padding: 8px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
-.covTable td.num { font-family: var(--font-mono); font-size: 12.5px; white-space: nowrap; }
+.covTable td.num { font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .gapList { display: flex; flex-wrap: wrap; gap: 4px; }
-.gapList span { font-family: var(--font-mono); font-size: 11.5px; padding: 2px 7px; border-radius: 999px; background: var(--bad-bg); color: var(--bad); border: 1px solid #f4cdc7; }
+.gapList span { font-size: 12px; font-weight: 500; padding: 2px 7px; border-radius: 999px; background: var(--bad-bg); color: var(--bad); border: 1px solid #f4cdc7; }
 .noGap { color: var(--ok-ink); font-size: 12.5px; }
 
 /* ---- filters ---- */
@@ -86,7 +88,7 @@
 
 /* multi select */
 .ms { position: relative; }
-.msBtn { height: 38px; min-width: 220px; max-width: 320px; border: 1px solid var(--input-line); border-radius: 9px; padding: 0 34px 0 12px; background: #fff; font-size: 14px; text-align: left; cursor: pointer; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msBtn { height: 38px; min-width: 220px; max-width: 320px; border: 1px solid var(--input-line); border-radius: 9px; padding: 0 34px 0 12px; background: #fff; font-size: 14px; color: var(--ink); text-align: left; cursor: pointer; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msBtn::after { content: ''; position: absolute; right: 13px; top: 15px; width: 6px; height: 6px; border-right: 1.6px solid var(--ink-2); border-bottom: 1.6px solid var(--ink-2); transform: rotate(45deg); }
 .msPanel { position: absolute; top: 44px; left: 0; z-index: 20; width: 280px; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 24, 40, 0.14); padding: 8px; }
 .msPanel input[type='search'] { width: 100%; height: 34px; border: 1px solid var(--input-line); border-radius: 8px; padding: 0 10px; font-size: 13px; margin-bottom: 6px; }
