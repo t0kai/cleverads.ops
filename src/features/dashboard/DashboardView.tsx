@@ -19,7 +19,8 @@ export function DashboardView() {
   const head = (actions?: React.ReactNode) => (
     <div className={s.head}>
       <div>
-        <h1>Dashboard</h1>
+        <div className={s.crumb}>Dashboard · CPM &amp; CPC comparison</div>
+        <h1>CPM &amp; CPC comparison</h1>
         <p className={s.lead}>DV360 spend, eCPM and eCPC for every advertiser, from the central data sheet.</p>
       </div>
       {actions ? <div className={s.headActions}>{actions}</div> : null}

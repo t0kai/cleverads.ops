@@ -165,3 +165,47 @@
   font-size: 14px;
   font-weight: 500;
 }
+
+/* Menu groups (e.g. Dashboard › its dashboards) */
+.navGroupOn {
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+.chev {
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  flex: none;
+  transition: transform 0.2s ease;
+}
+.chevOpen {
+  transform: rotate(180deg);
+}
+.sub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 21px;
+  padding-left: 10px;
+  border-left: 1.5px solid #dbe2fb;
+}
+.subItem {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  text-decoration: none;
+  transition: background-color 0.16s ease;
+}
+.subItem:hover {
+  background: var(--tint-brand);
+}
+.subActive {
+  background: linear-gradient(90deg, #e8edff 0%, #f1eeff 100%);
+  color: var(--brand-strong);
+  font-weight: 600;
+}

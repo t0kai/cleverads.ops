@@ -21,6 +21,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname() ?? '/';
   const [calcOpen, setCalcOpen] = useState(false);
+  // Menu groups the user opened or closed by hand; otherwise a group is open while you are on one of its pages.
+  const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!user) router.replace('/');
@@ -30,7 +32,42 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isActive = (href: string, matches?: readonly string[]) =>
     path === href || path === href.replace(/\/$/, '') || (matches ?? []).some((m) => path.startsWith(m));
 
+  const isExact = (href: string) => path === href || path === href.replace(/\/$/, '');
+
   const item = (t: (typeof TOOLS)[number]) => {
+    if (t.children?.length) {
+      const inGroup = t.children.some((c) => isExact(c.href));
+      const open = groupOpen[t.id] ?? inGroup;
+      return (
+        <div key={t.id}>
+          <button
+            type="button"
+            className={`${s.navItem} ${s.navButton} ${inGroup ? s.navGroupOn : ''}`}
+            aria-expanded={open}
+            aria-controls={`nav-${t.id}`}
+            onClick={() => setGroupOpen((g) => ({ ...g, [t.id]: !open }))}
+          >
+            <Icon name={t.icon} />
+            {t.label}
+            <svg className={`${s.chev} ${open ? s.chevOpen : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          {open ? (
+            <div className={s.sub} id={`nav-${t.id}`}>
+              {t.children.map((c) => {
+                const on = isExact(c.href);
+                return (
+                  <Link key={c.id} href={c.href} className={`${s.subItem} ${on ? s.subActive : ''}`} aria-current={on ? 'page' : undefined}>
+                    {c.label}
+                  </Link>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+      );
+    }
     const active = isActive(t.href, t.matches);
     return (
       <Link key={t.id} href={t.href} className={`${s.navItem} ${active ? s.navActive : ''}`} aria-current={active ? 'page' : undefined}>
