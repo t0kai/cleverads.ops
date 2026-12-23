@@ -40,7 +40,6 @@
 /* KPI cards */
 .kpis { display: grid; gap: 12px; }
 .c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpi { --c: #2447d6; --bg1: #f3f6ff; --bd: #dbe3fb; position: relative; min-width: 0; background: linear-gradient(160deg, var(--bg1) 0%, #fff 75%); border: 1px solid var(--bd); border-radius: 16px; padding: 14px 14px 12px; box-shadow: var(--shadow-card); transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease; text-align: left; cursor: pointer; }
 .kpi:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(36, 71, 214, 0.14); border-color: var(--c); }
 .kpiSel { border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 18%, transparent); }
@@ -144,7 +143,7 @@
   .week { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @media (max-width: 700px) {
-  .c3, .c2 { grid-template-columns: 1fr; }
+  .c2 { grid-template-columns: 1fr; }
   .search { min-width: 0; width: 100%; }
   .right { margin-left: 0; flex: 1 1 100%; }
   .fresh { flex: 1 1 auto; }

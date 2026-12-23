@@ -18,7 +18,6 @@ const ICONS = {
   cal: ['M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z', 'M3 10h18M8 3v4M16 3v4'],
   users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8'],
   alert: ['M12 9v4M12 17h.01', 'M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'],
-  click: ['m9 9 5 12 1.8-5.2L21 14z'],
   info: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 8h.01M11 12h1v4h1'],
 } as const;
 function Ico({ name, size }: { name: keyof typeof ICONS; size?: number }) {
@@ -104,7 +103,7 @@ const TARGET_COLS: readonly (readonly [SortKey, string, boolean, string])[] = [
   ['rem', 'Remaining', true, 'Click target minus clicks so far.'],
   ['pct', 'Delivered', true, 'Clicks so far as a share of the click target.'],
   ['perDay', 'Per day needed', true, 'Remaining clicks ÷ days left, today included.'],
-  ['status', 'Status', false, 'Needs a push = target not reached yet. Target met = clicks so far are at or above the target.'],
+  ['status', 'Status', false, 'Behind target = click target not reached yet. Target met = clicks so far are at or above the target.'],
 ];
 
 function Ready({ data, refreshing, refreshError, onRefresh }: { data: UrgentPayload; refreshing: boolean; refreshError: string | null; onRefresh: () => void }) {
@@ -155,7 +154,6 @@ function Ready({ data, refreshing, refreshError, onRefresh }: { data: UrgentPayl
     });
 
   const push = live.filter((r) => cOf(r).status === 'push');
-  const stillNeeded = push.reduce((t, r) => t + (cOf(r).remaining ?? 0), 0);
   const cols = withT ? [...BASE_COLS, ...TARGET_COLS] : BASE_COLS;
   const days = Array.from({ length: 8 }, (_, i) => addDays(today, i));
   const perDayCount = days.map((d) => live.filter((r) => r.end === d).length);
@@ -258,16 +256,12 @@ function Ready({ data, refreshing, refreshError, onRefresh }: { data: UrgentPayl
         </section>
       ) : (
         <>
-          <section className={`${s.kpis} ${withT ? s.c3 : s.c2}`} aria-label="Summary">
+          <section className={`${s.kpis} ${s.c2}`} aria-label="Summary">
             {kpi(s.kBlue, 'cal', 'Ending in 7 days', String(live.length), `campaign${live.length === 1 ? '' : 's'} · ${advertisers.length} advertiser${advertisers.length === 1 ? '' : 's'}`, false, reset)}
             {withT ? (
               <>
-                {kpi(s.kAmber, 'alert', 'Need a push', String(push.length), 'click target not reached yet', statusOn === 'push', () => {
+                {kpi(s.kAmber, 'alert', 'Behind target', String(push.length), 'click target not reached yet', statusOn === 'push', () => {
                   setStatus(statusOn === 'push' ? 'all' : 'push');
-                  setDay(null);
-                })}
-                {kpi(s.kViolet, 'click', 'Clicks still needed', num(stillNeeded), 'across campaigns that need a push', statusOn === 'push', () => {
-                  setStatus('push');
                   setDay(null);
                 })}
               </>
@@ -333,7 +327,7 @@ function Ready({ data, refreshing, refreshError, onRefresh }: { data: UrgentPayl
                     {(
                       [
                         ['all', 'All', base.length],
-                        ['push', 'Needs a push', base.filter((r) => cOf(r).status === 'push').length],
+                        ['push', 'Behind target', base.filter((r) => cOf(r).status === 'push').length],
                         ['met', 'Target met', base.filter((r) => cOf(r).status === 'met').length],
                       ] as const
                     ).map(([k, label, n]) => (
@@ -515,7 +509,7 @@ function TargetCells({ r, c }: { r: UrgentRow; c: Calc }) {
           </span>
         )}
       </td>
-      <td>{c.status === 'met' ? <span className={`${s.st} ${s.stMet}`}>✓ Target met</span> : <span className={`${s.st} ${s.stPush}`}>▲ Needs a push</span>}</td>
+      <td>{c.status === 'met' ? <span className={`${s.st} ${s.stMet}`}>✓ Target met</span> : <span className={`${s.st} ${s.stPush}`}>▲ Behind target</span>}</td>
     </>
   );
 }
